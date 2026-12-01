@@ -71,7 +71,6 @@ http://localhost:8000/geoviz.html
 
 - 未发现外部脚本、字体、图片或 CDN 依赖；
 - 未发现 `fetch`、XMLHttpRequest、WebSocket 等主动联网请求；
-- 未发现硬编码的 API Key、访问令牌、密码或私钥；
 - 未发现 `eval`、`new Function`、`document.write` 等动态代码执行方式；
 - 用户导入的文件名和字段名在进入动态 HTML 前进行了转义，未发现明显的 DOM XSS 注入路径；
 - 文件数据通过浏览器 FileReader 在本地读取，应用本身不会主动上传数据。
