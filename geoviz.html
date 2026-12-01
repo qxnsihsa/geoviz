@@ -1,0 +1,2683 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>地质数据可视化与分析平台 · GeoViz</title>
+<!--
+  单文件离线数据可视化平台（课程作业）
+  · 无任何外部依赖：不引用 CDN / 字体 / 图片，断网双击即可运行
+  · 支持数据加载与下载、二维图表、三维曲面/点云、显示设置、数据处理与解释
+  · 可加载 .csv / .txt / .json / .las（测井）/ .dat（二进制网格）
+-->
+<style>
+  :root{
+    --bg:#0d1219; --panel:#121a24; --card:#17212e; --line:#243243;
+    --txt:#dce6f2; --dim:#8a9bb0; --accent:#4cc9f0; --accent2:#f7b267;
+    --danger:#ef476f; --ok:#2ec4b6;
+  }
+  body.light{
+    --bg:#eef2f7; --panel:#ffffff; --card:#f7f9fc; --line:#d8e1ec;
+    --txt:#22303f; --dim:#5c6c7e; --accent:#0b7285; --accent2:#b35c00;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{
+    display:flex;flex-direction:column;background:var(--bg);color:var(--txt);
+    font:13px/1.55 -apple-system,"Segoe UI","Microsoft YaHei",system-ui,sans-serif;
+    overflow:hidden;-webkit-font-smoothing:antialiased;
+  }
+  button,select,input{font:inherit;color:inherit}
+  button{
+    background:var(--card);border:1px solid var(--line);border-radius:6px;
+    padding:5px 10px;cursor:pointer;transition:.15s;color:var(--txt);
+  }
+  button:hover{border-color:var(--accent);color:var(--accent)}
+  button.primary{background:linear-gradient(180deg,#2c6f8a,#1d4f66);border-color:#2f88a8;color:#eaf8ff}
+  button.primary:hover{filter:brightness(1.15);color:#fff}
+  select,input[type=text],input[type=number]{
+    width:100%;background:var(--bg);border:1px solid var(--line);border-radius:6px;
+    padding:5px 7px;outline:none;
+  }
+  select:focus,input:focus{border-color:var(--accent)}
+  input[type=range]{width:100%;accent-color:var(--accent)}
+
+  /* 顶栏 */
+  .topbar{
+    height:52px;flex:0 0 52px;display:flex;align-items:center;gap:18px;
+    padding:0 16px;background:var(--panel);border-bottom:1px solid var(--line);
+  }
+  .brand{display:flex;align-items:baseline;gap:8px;font-weight:600;letter-spacing:.3px;white-space:nowrap}
+  .brand .dot{width:9px;height:9px;border-radius:50%;background:var(--accent);box-shadow:0 0 10px var(--accent);display:inline-block}
+  .brand small{color:var(--dim);font-weight:400;font-size:11px}
+  .views{display:flex;gap:4px;background:var(--bg);padding:3px;border-radius:8px;border:1px solid var(--line)}
+  .views button{border:0;background:transparent;padding:4px 14px;border-radius:6px;color:var(--dim)}
+  .views button.on{background:var(--accent);color:#04121a;font-weight:600}
+  .views button:hover{color:var(--txt)}
+  .views button.on:hover{color:#04121a}
+  .actions{margin-left:auto;display:flex;gap:8px}
+
+  /* 主体 */
+  .app{flex:1;display:grid;grid-template-columns:296px minmax(0,1fr) 356px;min-height:0}
+  .panel{overflow-y:auto;background:var(--panel);padding:10px;border-right:1px solid var(--line)}
+  .panel.right{border-right:0;border-left:1px solid var(--line)}
+  .panel::-webkit-scrollbar{width:8px}
+  .panel::-webkit-scrollbar-thumb{background:var(--line);border-radius:4px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:9px;padding:10px;margin-bottom:10px}
+  .card h3{margin:0 0 9px;font-size:11.5px;font-weight:700;letter-spacing:1px;color:var(--accent);text-transform:uppercase}
+  .label{display:block;color:var(--dim);font-size:11.5px;margin:7px 0 3px}
+  .row{display:flex;gap:8px;margin-top:8px}
+  .row>*{flex:1}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px}
+  .chk{display:flex;align-items:center;gap:6px;margin:5px 0;color:var(--txt);cursor:pointer}
+  .chk input{accent-color:var(--accent);width:14px;height:14px}
+  .hintsmall{color:var(--dim);font-size:11.5px;margin-top:6px;line-height:1.5}
+
+  /* 舞台 */
+  .stage{position:relative;min-width:0;background:var(--bg)}
+  #cv{display:block;width:100%;height:100%;touch-action:none}
+  .hint{
+    position:absolute;left:14px;bottom:12px;color:var(--dim);font-size:11.5px;
+    background:rgba(0,0,0,.25);padding:3px 9px;border-radius:20px;pointer-events:none;
+    backdrop-filter:blur(4px);
+  }
+  body.light .hint{background:rgba(255,255,255,.7)}
+  .tip{
+    position:absolute;pointer-events:none;z-index:30;display:none;
+    background:rgba(10,16,24,.94);border:1px solid var(--line);border-radius:7px;
+    padding:6px 9px;font-size:12px;line-height:1.6;color:#e8f2fb;
+    box-shadow:0 6px 20px rgba(0,0,0,.35);white-space:nowrap;
+  }
+  .tip b{color:var(--accent);font-weight:600}
+  .legend{
+    position:absolute;right:16px;top:16px;width:150px;display:none;
+    background:rgba(10,16,24,.72);border:1px solid var(--line);border-radius:8px;padding:8px;
+    backdrop-filter:blur(6px);
+  }
+  body.light .legend{background:rgba(255,255,255,.85)}
+  .legend .lbar{height:9px;border-radius:4px;border:1px solid rgba(255,255,255,.15)}
+  .legend .lrow{display:flex;justify-content:space-between;margin-top:5px;font-size:10.5px;color:var(--dim)}
+  .legend .llab{color:var(--txt);font-weight:600;max-width:82px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+  /* 状态栏 */
+  .status{
+    height:28px;flex:0 0 28px;display:flex;align-items:center;gap:22px;padding:0 14px;
+    background:var(--panel);border-top:1px solid var(--line);color:var(--dim);font-size:11.5px;
+  }
+  .status b{color:var(--txt);font-weight:600}
+
+  /* 表格 */
+  table.tbl{width:100%;border-collapse:collapse;font-size:11.5px}
+  table.tbl th,table.tbl td{padding:2px 4px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+  table.tbl th{color:var(--dim);font-weight:600;text-align:right}
+  table.tbl td:first-child,table.tbl th:first-child{text-align:left;color:var(--txt);max-width:72px;overflow:hidden;text-overflow:ellipsis}
+  #statsTable,#corrWrap{overflow-x:auto}
+  table.tbl tr:hover td{background:rgba(76,201,240,.07)}
+  .corr td,.corr th{font-size:11px;padding:2px 3px}
+
+  /* 解释 & 日志 */
+  .interp p{margin:0 0 8px;font-size:12px;line-height:1.75;color:var(--txt)}
+  .interp b{color:var(--accent)}
+  .interp .note{color:var(--dim);font-size:11.5px}
+  ol.log{margin:0;padding-left:16px;font-size:11.5px;color:var(--dim);max-height:150px;overflow:auto}
+  ol.log li{margin-bottom:3px;line-height:1.5}
+
+  /* 文件拖放 */
+  .drop{
+    border:1.5px dashed var(--line);border-radius:8px;padding:14px 8px;text-align:center;
+    color:var(--dim);font-size:11.5px;cursor:pointer;margin-top:8px;transition:.18s;line-height:1.6;
+  }
+  .drop:hover,.drop.over{border-color:var(--accent);color:var(--accent);background:rgba(76,201,240,.06)}
+  .drop input{display:none}
+
+  /* 曲线选择芯片 */
+  .chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
+  .chip{
+    padding:2px 9px;border-radius:999px;border:1px solid var(--line);font-size:11.5px;
+    cursor:pointer;color:var(--dim);user-select:none;transition:.15s;
+  }
+  .chip.on{background:var(--accent);color:#04121a;border-color:var(--accent);font-weight:600}
+
+  /* 弹窗 */
+  .modal{
+    position:fixed;inset:0;background:rgba(4,8,12,.66);display:none;align-items:center;
+    justify-content:center;z-index:100;padding:20px;
+  }
+  .modal.show{display:flex}
+  .modal .box{
+    width:min(720px,92vw);max-height:84vh;overflow:auto;background:var(--panel);
+    border:1px solid var(--line);border-radius:12px;padding:22px 24px;
+  }
+  .modal h2{margin:0 0 4px;font-size:17px}
+  .modal h4{margin:16px 0 6px;color:var(--accent);font-size:12.5px;letter-spacing:.5px}
+  .modal p,.modal li{font-size:12.5px;line-height:1.8;color:var(--txt)}
+  .modal kbd{background:var(--card);border:1px solid var(--line);border-radius:4px;padding:0 5px;font-size:11px}
+
+  /* 消息 */
+  #toast{
+    position:fixed;left:50%;bottom:52px;transform:translateX(-50%) translateY(20px);
+    background:rgba(12,20,30,.96);border:1px solid var(--line);border-left:3px solid var(--accent);
+    color:#e8f2fb;padding:9px 16px;border-radius:8px;font-size:12.5px;opacity:0;
+    transition:.25s;pointer-events:none;z-index:200;max-width:70vw;
+  }
+  #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+  #toast.err{border-left-color:var(--danger)}
+
+  @media (max-width:1180px){
+    .app{grid-template-columns:240px minmax(0,1fr) 330px}
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand"><span class="dot"></span>地质数据可视化平台<small>GeoViz · 单文件离线版</small></div>
+  <nav class="views" id="viewTabs">
+    <button data-view="2d" class="on">二维视图</button>
+    <button data-view="3d">三维视图</button>
+    <button data-view="log">测井道</button>
+  </nav>
+  <div class="actions">
+    <button id="btnPng" title="把当前画面保存为 PNG">导出图片</button>
+    <button id="btnCsv" title="下载当前（含处理结果）数据">导出 CSV</button>
+    <button id="btnJson">导出 JSON</button>
+    <button id="btnReport">导出报告</button>
+    <button id="btnHelp" class="primary">使用说明</button>
+  </div>
+</header>
+
+<div class="app">
+  <!-- ================= 左侧 ================= -->
+  <aside class="panel left">
+    <section class="card">
+      <h3>数据源</h3>
+      <label class="label">内置示例</label>
+      <select id="demoSel">
+        <option value="porosity">孔隙度平面分布（100×100 网格）</option>
+        <option value="log">测井曲线（深度 2700–2800 m）</option>
+        <option value="volume">三维物性场（点云 1800 点）</option>
+        <option value="prod">生产动态（365 天）</option>
+      </select>
+      <div class="row"><button id="loadDemo" class="primary">载入示例数据</button></div>
+      <div class="drop" id="dropZone">
+        拖拽文件到此处，或点击选择<br>
+        <small>.csv / .txt / .json / .las / .dat</small>
+        <input type="file" id="fileIn" accept=".csv,.txt,.json,.las,.dat,.bin">
+      </div>
+      <div class="row"><button id="btnReset" title="丢弃所有处理，回到初始数据">恢复初始数据</button></div>
+    </section>
+
+    <section class="card">
+      <h3>字段映射</h3>
+      <label class="label">X 字段 / 横坐标</label>
+      <select id="xaSel"></select>
+      <label class="label">Y 字段 / 纵坐标</label>
+      <select id="yaSel"></select>
+      <label class="label">Z 字段 / 数值（颜色、高程）</label>
+      <select id="zaSel"></select>
+    </section>
+
+    <section class="card">
+      <h3>二维图表</h3>
+      <select id="chart2dSel">
+        <option value="heatmap">热力图（网格）</option>
+        <option value="contour">等值线（网格）</option>
+        <option value="scatter">散点图</option>
+        <option value="line">折线图</option>
+        <option value="area">面积图</option>
+        <option value="bar">柱状图</option>
+        <option value="hist">直方图</option>
+      </select>
+      <div class="label">分箱数 <span id="binsV">24</span></div>
+      <input type="range" id="binsR" min="5" max="80" value="24">
+    </section>
+
+    <section class="card">
+      <h3>三维视图</h3>
+      <select id="chart3dSel">
+        <option value="surface">曲面（网格化）</option>
+        <option value="points">点云</option>
+        <option value="wire">网格线框</option>
+      </select>
+      <div class="hintsmall">拖拽旋转、滚轮缩放、双击复位。</div>
+    </section>
+
+    <section class="card" id="logCard" style="display:none">
+      <h3>测井道设置</h3>
+      <label class="label">深度字段</label>
+      <select id="logDepthSel"></select>
+      <label class="label">显示曲线（最多 4 条）</label>
+      <div class="chips" id="logCurveList"></div>
+    </section>
+
+    <section class="card">
+      <h3>显示设置</h3>
+      <label class="label">配色方案</label>
+      <select id="cmapSel">
+        <option value="viridis">Viridis（感知均匀）</option>
+        <option value="turbo">Turbo（高对比）</option>
+        <option value="plasma">Plasma</option>
+        <option value="terrain">地形 Terrain</option>
+        <option value="coolwarm">冷暖 Coolwarm</option>
+        <option value="rainbow">彩虹 Rainbow</option>
+        <option value="gray">灰度 Gray</option>
+      </select>
+      <label class="label">背景主题</label>
+      <select id="themeSel">
+        <option value="dark">深色</option>
+        <option value="light">浅色</option>
+      </select>
+      <label class="chk"><input type="checkbox" id="chkGrid" checked>网格线</label>
+      <label class="chk"><input type="checkbox" id="chkAxis" checked>坐标轴与刻度</label>
+      <label class="chk"><input type="checkbox" id="chkLegend" checked>色标图例</label>
+      <label class="chk"><input type="checkbox" id="chkRev">配色反向</label>
+      <label class="chk"><input type="checkbox" id="chkSmooth" checked>平滑插值</label>
+      <label class="chk"><input type="checkbox" id="chkPersp" checked>三维透视投影</label>
+      <div class="label">点大小 <span id="pointV">3.5</span></div>
+      <input type="range" id="rngPoint" min="1" max="12" step="0.5" value="3.5">
+      <div class="label">线宽 <span id="lineV">2</span></div>
+      <input type="range" id="rngLine" min="0.5" max="8" step="0.5" value="2">
+      <div class="label">不透明度 <span id="opacityV">1.00</span></div>
+      <input type="range" id="rngOpacity" min="0.15" max="1" step="0.05" value="1">
+      <div class="label">Z 方向夸张 <span id="exagV">1.0</span></div>
+      <input type="range" id="rngExag" min="0.1" max="3" step="0.1" value="1">
+      <div class="row"><button id="btnResetView">复位视图</button></div>
+    </section>
+  </aside>
+
+  <!-- ================= 画布 ================= -->
+  <main class="stage" id="stage">
+    <canvas id="cv"></canvas>
+    <div class="hint" id="hint">拖拽平移 · 滚轮缩放 · 双击复位</div>
+    <div class="tip" id="tip"></div>
+    <div class="legend" id="legend">
+      <div class="lbar" id="lbar"></div>
+      <div class="lrow"><span id="lmin">0</span><span class="llab" id="llab">值</span><span id="lmax">1</span></div>
+    </div>
+  </main>
+
+  <!-- ================= 右侧 ================= -->
+  <aside class="panel right">
+    <section class="card">
+      <h3>数据处理</h3>
+      <label class="label">目标字段</label>
+      <select id="opField"></select>
+      <label class="label">处理操作</label>
+      <select id="opSel">
+        <option value="smooth">移动平均平滑（参数 a = 窗口）</option>
+        <option value="gauss">高斯平滑（参数 a = σ）</option>
+        <option value="median">中值滤波（参数 a = 窗口）</option>
+        <option value="minmax">归一化 Min-Max</option>
+        <option value="zscore">标准化 Z-Score</option>
+        <option value="log">对数变换 log10(1+|x|)</option>
+        <option value="diff">一阶差分</option>
+        <option value="fillmean">缺失值填充（均值）</option>
+        <option value="filllinear">缺失值填充（线性插值）</option>
+        <option value="clip">阈值裁剪（参数 a、b）</option>
+        <option value="filter">按数值区间筛选行（a、b）</option>
+        <option value="downsample">等间隔降采样（a = 间隔）</option>
+        <option value="sort">按该字段升序排序</option>
+      </select>
+      <div class="grid2">
+        <div><label class="label">参数 a</label><input type="text" id="opA" placeholder="如 5"></div>
+        <div><label class="label">参数 b</label><input type="text" id="opB" placeholder="可选"></div>
+      </div>
+      <div class="row">
+        <button id="btnApply" class="primary">执行处理</button>
+        <button id="btnUndo">撤销</button>
+      </div>
+      <div class="hintsmall" id="opTip">处理会生成新字段（原字段保留），可随时撤销。</div>
+    </section>
+
+    <section class="card">
+      <h3>统计分析</h3>
+      <div id="statsTable"></div>
+    </section>
+
+    <section class="card">
+      <h3>相关矩阵</h3>
+      <div id="corrWrap"></div>
+    </section>
+
+    <section class="card">
+      <h3>处理解释</h3>
+      <div class="interp" id="interp"></div>
+    </section>
+
+    <section class="card">
+      <h3>操作记录</h3>
+      <ol class="log" id="logList"></ol>
+    </section>
+  </aside>
+</div>
+
+<footer class="status">
+  <span>数据集：<b id="stDataset">—</b></span>
+  <span>记录：<b id="stRows">0</b></span>
+  <span>字段：<b id="stCols">0</b></span>
+  <span>网格：<b id="stGrid">—</b></span>
+  <span>处理步骤：<b id="stOp">0</b></span>
+</footer>
+
+<div class="modal" id="modal">
+  <div class="box">
+    <h2>使用说明</h2>
+    <p class="note">本工具为单文件网页应用，所有计算均在浏览器本地完成，不联网、不上传任何数据。</p>
+
+    <h4>1. 数据加载</h4>
+    <ul>
+      <li>左侧「数据源」可选择 4 套内置示例，或拖入本地文件。</li>
+      <li>支持 <b>CSV / TXT</b>（带表头或纯数值矩阵）、<b>JSON</b>（对象数组）、<b>LAS 2.0</b> 测井曲线、<b>DAT</b> 二进制浮点方阵网格。</li>
+      <li>数据会自动识别字段类型：数值列可作图，文本列可用于分类。</li>
+    </ul>
+
+    <h4>2. 二维视图</h4>
+    <ul>
+      <li>热力图 / 等值线：需要 X、Y、数值三个数值字段，内部自动网格化（散点也可用）。</li>
+      <li>散点 / 折线 / 面积 / 柱状 / 直方图：X、Y 字段可自由组合，第三字段用于着色。</li>
+      <li><kbd>滚轮</kbd> 缩放、<kbd>拖拽</kbd> 平移、<kbd>双击</kbd> 复位，悬停查看数值。</li>
+    </ul>
+
+    <h4>3. 三维视图</h4>
+    <ul>
+      <li>曲面 / 网格线框：由三个字段网格化后生成，带光照与配色。</li>
+      <li>点云：逐点绘制，按数值着色，可按深度排序。</li>
+      <li><kbd>拖拽</kbd> 旋转，<kbd>滚轮</kbd> 缩放，可在显示设置里调 Z 夸张、透视/正交、不透明度。</li>
+    </ul>
+
+    <h4>4. 测井道</h4>
+    <ul>
+      <li>载入 LAS 或含深度列的表格后自动识别；选择深度字段与最多 4 条曲线。</li>
+      <li>深度轴向下增大，可按井段缩放、平移。</li>
+    </ul>
+
+    <h4>5. 处理与解释</h4>
+    <ul>
+      <li>平滑、滤波、归一化、标准化、对数变换、差分、缺失值填充、裁剪、筛选、降采样、排序。</li>
+      <li>处理结果生成新字段并写入「操作记录」，可撤销；右侧「处理解释」自动生成统计解释。</li>
+    </ul>
+
+    <h4>6. 导出</h4>
+    <ul>
+      <li>导出图片（PNG）、导出 CSV / JSON（含处理结果）、导出文本分析报告。</li>
+    </ul>
+
+    <div class="row"><button id="modalClose" class="primary">开始使用</button></div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+(function () {
+'use strict';
+
+/* =========================================================
+   0. 基础工具
+   ========================================================= */
+const $ = (id) => document.getElementById(id);
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+const TAU = Math.PI * 2;
+
+function toast(msg, isErr) {
+  const el = $('toast');
+  el.textContent = msg;
+  el.classList.toggle('err', !!isErr);
+  el.classList.add('show');
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.classList.remove('show'), 2600);
+}
+window.addEventListener('error', (e) => toast('运行提示：' + (e.message || '未知错误'), true));
+
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function hash2(x, y) {
+  const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
+  return n - Math.floor(n);
+}
+function vnoise(x, y) {
+  const xi = Math.floor(x), yi = Math.floor(y);
+  const xf = x - xi, yf = y - yi;
+  const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+  const a = hash2(xi, yi), b = hash2(xi + 1, yi);
+  const c = hash2(xi, yi + 1), d = hash2(xi + 1, yi + 1);
+  return a * (1 - u) * (1 - v) + b * u * (1 - v) + c * (1 - u) * v + d * u * v;
+}
+function fbm(x, y) {
+  let s = 0, a = 0.5, f = 1;
+  for (let i = 0; i < 5; i++) { s += a * vnoise(x * f, y * f); f *= 2; a *= 0.5; }
+  return s;
+}
+function fmt(v) {
+  if (!isNum(v)) return '—';
+  if (v === 0) return '0';
+  const a = Math.abs(v);
+  if (a >= 1e5 || a < 1e-3) return v.toExponential(2);
+  return String(+v.toPrecision(4));
+}
+function fmt3(v) {
+  if (!isNum(v)) return '—';
+  const a = Math.abs(v);
+  if (a >= 1e5 || (a > 0 && a < 1e-2)) return v.toExponential(1);
+  return String(+v.toPrecision(3));
+}
+function niceTicks(min, max, count) {
+  if (!isFinite(min) || !isFinite(max)) return [0, 1];
+  if (min === max) { min -= 1; max += 1; }
+  const span = max - min;
+  const step0 = span / Math.max(2, count);
+  const mag = Math.pow(10, Math.floor(Math.log10(step0)));
+  const n = step0 / mag;
+  let step = mag * (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10);
+  const out = [];
+  const start = Math.ceil(min / step - 1e-9) * step;
+  for (let v = start; v <= max + step * 1e-6; v += step) out.push(+v.toFixed(10));
+  return out.length ? out : [min, max];
+}
+function mean(a) { let s = 0, c = 0; for (const v of a) if (isNum(v)) { s += v; c++; } return c ? s / c : NaN; }
+function quantile(sorted, p) {
+  if (!sorted.length) return NaN;
+  const pos = (sorted.length - 1) * p;
+  const lo = Math.floor(pos), hi = Math.ceil(pos);
+  return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo);
+}
+
+/* =========================================================
+   1. 配色方案
+   ========================================================= */
+const CMAPS = {
+  viridis: [[68,1,84],[72,40,120],[62,74,137],[49,104,142],[38,130,142],[31,158,137],[53,183,121],[109,205,89],[180,222,44],[253,231,37]],
+  plasma:  [[13,8,135],[84,2,163],[139,10,165],[185,50,137],[219,92,104],[244,136,73],[254,188,43],[240,249,33]],
+  turbo:   [[48,18,59],[28,90,210],[30,160,190],[80,200,90],[190,220,50],[250,160,40],[220,60,30],[122,4,3]],
+  terrain: [[38,70,140],[40,120,180],[70,170,120],[160,200,100],[215,200,120],[180,130,80],[250,250,250]],
+  coolwarm:[[59,76,192],[144,178,254],[221,221,221],[246,161,146],[180,4,38]],
+  gray:    [[25,25,25],[245,245,245]],
+  rainbow: (function () {
+    const a = [];
+    for (let i = 0; i <= 10; i++) {
+      const h = 260 - i * 26;
+      const c = 0.85, l = 0.55;
+      const hp = h / 60, x = c * (1 - Math.abs(hp % 2 - 1));
+      let r = 0, g = 0, b = 0;
+      if (hp < 1) [r, g, b] = [c, x, 0]; else if (hp < 2) [r, g, b] = [x, c, 0];
+      else if (hp < 3) [r, g, b] = [0, c, x]; else if (hp < 4) [r, g, b] = [0, x, c];
+      else if (hp < 5) [r, g, b] = [x, 0, c]; else [r, g, b] = [c, 0, x];
+      const m = l - c / 2;
+      a.push([Math.round((r + m) * 255), Math.round((g + m) * 255), Math.round((b + m) * 255)]);
+    }
+    return a;
+  })()
+};
+const LUT = {};
+function lutOf(name) {
+  if (LUT[name]) return LUT[name];
+  const st = CMAPS[name] || CMAPS.viridis;
+  const arr = new Uint8Array(256 * 3);
+  for (let i = 0; i < 256; i++) {
+    const t = (i / 255) * (st.length - 1);
+    const i0 = Math.floor(t), i1 = Math.min(st.length - 1, i0 + 1), f = t - i0;
+    for (let c = 0; c < 3; c++) arr[i * 3 + c] = Math.round(st[i0][c] * (1 - f) + st[i1][c] * f);
+  }
+  return (LUT[name] = arr);
+}
+function cmapRGB(t) {
+  t = clamp(t, 0, 1);
+  if (S.reverse) t = 1 - t;
+  const a = lutOf(S.cmap), i = Math.round(t * 255) * 3;
+  return [a[i], a[i + 1], a[i + 2]];
+}
+function cmapColor(t, alpha) {
+  const c = cmapRGB(t);
+  return 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + (alpha === undefined ? 1 : alpha) + ')';
+}
+
+/* =========================================================
+   2. 全局状态与数据模型
+   ========================================================= */
+const S = {
+  view: '2d', chart2d: 'heatmap', chart3d: 'surface',
+  fx: 0, fy: 1, fz: 2,
+  cmap: 'viridis', reverse: false,
+  grid: true, axes: true, legend: true, smooth: true, persp: true,
+  pointSize: 3.5, lineWidth: 2, opacity: 1, exag: 1, bins: 24,
+  cam: { yaw: -0.65, pitch: 0.62, dist: 3.4 },
+  view2d: null, logView: null, rect: null, gridRect: null,
+  logDepth: 0, logCurves: [],
+  history: [], hit: [], pick: []
+};
+const DS = { name: '', cols: [], rows: [], version: 0, grid: null, gridKey: '', original: null };
+
+const THEME = {
+  dark:  { bg:'#0d1219', axis:'#9fb0c3', grid:'rgba(255,255,255,.075)', text:'#c9d6e4', faint:'rgba(255,255,255,.30)' },
+  light: { bg:'#f3f6fa', axis:'#41505f', grid:'rgba(20,40,70,.10)',     text:'#2b3a49', faint:'rgba(0,0,0,.28)' }
+};
+function theme() { return document.body.classList.contains('light') ? THEME.light : THEME.dark; }
+
+function numericCols() {
+  const out = [];
+  DS.cols.forEach((c, i) => { if (c.type === 'num') out.push(i); });
+  return out;
+}
+function colName(i) { return DS.cols[i] ? DS.cols[i].name : '—'; }
+
+/* ---------- 网格化：把任意三列 (x,y,值) 转成规则网格 ---------- */
+function uniqueAxis(vals) {
+  const uniq = [...new Set(vals)].sort((a, b) => a - b);
+  if (uniq.length <= 110) {
+    const m = new Map();
+    uniq.forEach((v, i) => m.set(v, i));
+    return { vals: uniq, indexOf: (v) => (m.has(v) ? m.get(v) : -1) };
+  }
+  const min = uniq[0], max = uniq[uniq.length - 1], n = 110, step = (max - min) / n || 1;
+  const out = [];
+  for (let i = 0; i < n; i++) out.push(min + step * (i + 0.5));
+  return { vals: out, indexOf: (v) => clamp(Math.floor((v - min) / step), 0, n - 1) };
+}
+function fillHoles(z, nx, ny) {
+  for (let pass = 0; pass < 4; pass++) {
+    let changed = 0;
+    for (let j = 0; j < ny; j++) {
+      for (let i = 0; i < nx; i++) {
+        const k = j * nx + i;
+        if (isFinite(z[k])) continue;
+        let s = 0, c = 0;
+        for (let dj = -1; dj <= 1; dj++) {
+          for (let di = -1; di <= 1; di++) {
+            if (!di && !dj) continue;
+            const ii = i + di, jj = j + dj;
+            if (ii < 0 || jj < 0 || ii >= nx || jj >= ny) continue;
+            const v = z[jj * nx + ii];
+            if (isFinite(v)) { s += v; c++; }
+          }
+        }
+        if (c) { z[k] = s / c; changed++; }
+      }
+    }
+    if (!changed) break;
+  }
+}
+function buildGrid() {
+  const fx = S.fx, fy = S.fy, fz = S.fz;
+  const xs = [], ys = [], vs = [];
+  for (const r of DS.rows) {
+    const x = r[fx], y = r[fy], v = r[fz];
+    if (isNum(x) && isNum(y) && isNum(v)) { xs.push(x); ys.push(y); vs.push(v); }
+  }
+  if (xs.length < 4) return null;
+  const ux = uniqueAxis(xs), uy = uniqueAxis(ys);
+  const nx = ux.vals.length, ny = uy.vals.length;
+  if (nx < 2 || ny < 2) return null;
+  const sum = new Float64Array(nx * ny), cnt = new Uint32Array(nx * ny);
+  for (let k = 0; k < xs.length; k++) {
+    const i = ux.indexOf(xs[k]), j = uy.indexOf(ys[k]);
+    if (i < 0 || j < 0) continue;
+    sum[j * nx + i] += vs[k]; cnt[j * nx + i]++;
+  }
+  const z = new Float64Array(nx * ny).fill(NaN);
+  for (let i = 0; i < z.length; i++) if (cnt[i]) z[i] = sum[i] / cnt[i];
+  fillHoles(z, nx, ny);
+  let vmin = Infinity, vmax = -Infinity;
+  for (const v of z) if (isFinite(v)) { if (v < vmin) vmin = v; if (v > vmax) vmax = v; }
+  if (!isFinite(vmin)) return null;
+  if (vmin === vmax) { vmin -= 1; vmax += 1; }
+  return { nx, ny, xs: ux.vals, ys: uy.vals, z, vmin, vmax };
+}
+function getGrid() {
+  const key = S.fx + ',' + S.fy + ',' + S.fz + ',' + DS.version;
+  if (DS.gridKey === key && DS.grid) return DS.grid;
+  DS.grid = buildGrid();
+  DS.gridKey = key;
+  return DS.grid;
+}
+
+/* =========================================================
+   3. 示例数据
+   ========================================================= */
+function demoPorosity() {
+  const N = 100, rnd = mulberry32(2024);
+  const rows = [];
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const u = x / 12, v = y / 12;
+      let f = 0.55 * fbm(u, v) + 0.30 * fbm(u * 2.3 + 5, v * 2.3 + 1) + 0.15 * fbm(u * 0.7 + 9, v * 0.7 + 3);
+      const channel = Math.exp(-Math.pow((y - 34 - 13 * Math.sin(x / 13)) / 6.5, 2));
+      const val = 0.055 + 0.18 * f + 0.085 * channel + 0.012 * (rnd() - 0.5);
+      rows.push([x, y, +val.toFixed(4)]);
+    }
+  }
+  return {
+    name: '示例 · 孔隙度平面分布（100×100）',
+    cols: [{ name: 'X', type: 'num' }, { name: 'Y', type: 'num' }, { name: '孔隙度', type: 'num' }],
+    rows
+  };
+}
+
+function demoWellLog() {
+  const rnd = mulberry32(88);
+  const cols = [
+    { name: '深度', type: 'num' }, { name: 'GR', type: 'num' }, { name: 'AC', type: 'num' },
+    { name: 'DEN', type: 'num' }, { name: '孔隙度', type: 'num' }, { name: '渗透率', type: 'num' },
+    { name: '岩相', type: 'num' }
+  ];
+  const beds = [
+    { top: 2700, bot: 2712, fac: 1 }, { top: 2712, bot: 2726, fac: 2 },
+    { top: 2726, bot: 2739, fac: 3 }, { top: 2739, bot: 2752, fac: 6 },
+    { top: 2752, bot: 2766, fac: 2 }, { top: 2766, bot: 2778, fac: 4 },
+    { top: 2778, bot: 2790, fac: 5 }, { top: 2790, bot: 2800, fac: 3 }
+  ];
+  const base = { 1: [72, 250, 2.42], 2: [58, 225, 2.36], 3: [82, 265, 2.48], 4: [66, 238, 2.40], 5: [90, 280, 2.52], 6: [110, 300, 2.58] };
+  const rows = [];
+  for (let d = 2700; d <= 2800.001; d += 0.25) {
+    const bed = beds.find((b) => d >= b.top && d < b.bot) || beds[beds.length - 1];
+    const b = base[bed.fac];
+    const w = d / 9;
+    const gr = b[0] + 14 * Math.sin(w) + 7 * (rnd() - 0.5) + 9 * fbm(w * 1.7, 2.2);
+    const ac = b[1] + 12 * Math.cos(w * 0.8) + 6 * (rnd() - 0.5);
+    const den = b[2] + 0.03 * Math.sin(w * 1.3) + 0.012 * (rnd() - 0.5);
+    const por = clamp((ac - 180) / 320 + (2.65 - den) * 0.55, 0.02, 0.38);
+    const perm = Math.exp(-2.2 + por * 26 + 0.9 * (rnd() - 0.5));
+    rows.push([
+      +d.toFixed(3), +(bed.fac === 6 ? gr + 12 : gr).toFixed(2),
+      +ac.toFixed(2), +den.toFixed(3), +por.toFixed(4), +perm.toFixed(2), bed.fac
+    ]);
+  }
+  // 人为制造少量缺失，演示缺失值填充
+  for (let i = 0; i < rows.length; i += 97) rows[i][1] = null;
+  return { name: '示例 · 测井曲线 Y1 井（2700–2800 m）', cols, rows };
+}
+
+function demoVolume() {
+  const rnd = mulberry32(31415);
+  const rows = [];
+  const blobs = [
+    { c: [-0.3, 0.2, 0.1], r: 0.55, a: 0.16 },
+    { c: [0.45, -0.25, -0.2], r: 0.45, a: 0.12 },
+    { c: [0.1, 0.5, -0.35], r: 0.4, a: 0.09 }
+  ];
+  for (let i = 0; i < 1800; i++) {
+    const x = rnd() * 2 - 1, y = rnd() * 2 - 1, z = rnd() * 2 - 1;
+    let v = 0.06 + 0.02 * rnd();
+    for (const b of blobs) {
+      const dx = x - b.c[0], dy = y - b.c[1], dz = z - b.c[2];
+      v += b.a * Math.exp(-(dx * dx + dy * dy + dz * dz) / (b.r * b.r));
+    }
+    rows.push([+x.toFixed(3), +y.toFixed(3), +z.toFixed(3), +v.toFixed(4)]);
+  }
+  return {
+    name: '示例 · 三维物性场（1800 点）',
+    cols: [{ name: 'X', type: 'num' }, { name: 'Y', type: 'num' }, { name: 'Z', type: 'num' }, { name: '孔隙度', type: 'num' }],
+    rows
+  };
+}
+
+function demoProduction() {
+  const rnd = mulberry32(556677);
+  const rows = [];
+  for (let d = 1; d <= 365; d++) {
+    const base = 86 * Math.exp(-0.0011 * d);          // 指数递减产能
+    const q = base + 2.6 * Math.sin(d / 9.5) + 1.4 * Math.sin(d / 31 + 1.2) + 1.3 * (rnd() - 0.5);
+    const water = clamp(10 + 0.19 * d + 3.2 * Math.sin(d / 17 + 0.6) + 1.1 * (rnd() - 0.5), 3, 92);
+    const press = 22.6 - 0.012 * d + 0.45 * Math.cos(d / 23) + 0.1 * (rnd() - 0.5);
+    rows.push([d, +clamp(q, 18, 96).toFixed(2), +water.toFixed(2), +press.toFixed(2)]);
+  }
+  return {
+    name: '示例 · 生产动态（365 天）',
+    cols: [{ name: '天数', type: 'num' }, { name: '日产油', type: 'num' }, { name: '含水率', type: 'num' }, { name: '井口压力', type: 'num' }],
+    rows
+  };
+}
+
+/* =========================================================
+   4. 文件解析
+   ========================================================= */
+function detectDelim(text) {
+  const line = (text.split(/\r?\n/).find((l) => l.trim().length > 0) || '');
+  const c = { ',': (line.match(/,/g) || []).length, ';': (line.match(/;/g) || []).length, '\t': (line.match(/\t/g) || []).length };
+  let best = ' ', n = 0;
+  for (const k in c) if (c[k] > n) { n = c[k]; best = k; }
+  return n > 0 ? best : /\s/.test(line) ? ' ' : ',';
+}
+function splitLine(line, delim) {
+  if (delim === ' ') return line.trim().split(/\s+/);
+  return line.split(delim);
+}
+function cellValue(c) {
+  const s = c.trim().replace(/^"|"$/g, '');
+  if (s === '') return null;
+  const v = Number(s);
+  return Number.isFinite(v) ? v : s;
+}
+function typeColumns(cols, rows) {
+  cols.forEach((c, ci) => {
+    let num = 0, tot = 0;
+    for (const r of rows) {
+      const v = r[ci];
+      if (v === null || v === undefined || v === '') continue;
+      tot++;
+      if (typeof v === 'number') num++;
+    }
+    c.type = tot > 0 && num / tot >= 0.6 ? 'num' : 'cat';
+    if (c.type === 'num') {
+      for (const r of rows) {
+        if (typeof r[ci] === 'string') {
+          const v = Number(r[ci]);
+          r[ci] = Number.isFinite(v) ? v : null;
+        }
+      }
+    }
+  });
+}
+function matrixToGrid(mat, name) {
+  // 数值矩阵 → (X, Y, 值) 三列表格；超大矩阵自动降采样
+  const nr = mat.length, nc = Math.max(...mat.map((r) => r.length));
+  const step = Math.max(1, Math.ceil(Math.max(nr, nc) / 160));
+  const rows = [];
+  for (let j = 0; j < nr; j += step) {
+    for (let i = 0; i < nc; i += step) {
+      const v = mat[j][i];
+      if (isNum(v)) rows.push([i, nr - 1 - j, v]);
+    }
+  }
+  return {
+    name: name + (step > 1 ? '（降采样 ×' + step + '）' : ''),
+    cols: [{ name: '列号 X', type: 'num' }, { name: '行号 Y', type: 'num' }, { name: '数值', type: 'num' }],
+    rows, isGrid: true
+  };
+}
+/* 每行一个数值的大文件 → 自动推断方阵网格（允许开头少量元数据行） */
+function flatGridFromLines(raw, name) {
+  if (raw.length < 2000) return null;
+  const probe = raw.slice(0, 2000);
+  let oneNum = 0;
+  for (const l of probe) {
+    const t = l.trim();
+    if (!t) continue;
+    const parts = t.split(/[\s,]+/);
+    if (parts.length === 1 && Number.isFinite(Number(parts[0]))) oneNum++;
+  }
+  if (oneNum / probe.length < 0.9) return null;
+
+  let cnt = 0;
+  for (const l of raw) {
+    const t = l.trim();
+    if (t && Number.isFinite(Number(t))) cnt++;
+  }
+  if (cnt < 400) return null;
+
+  let side = 0, skip = 0;
+  for (let s = 0; s <= 30; s++) {
+    const m = cnt - s, r = Math.round(Math.sqrt(m));
+    if (r >= 8 && r * r === m) { side = r; skip = s; break; }
+  }
+  if (!side) return null;
+
+  const nums = new Float64Array(cnt);
+  let k = 0;
+  for (const l of raw) {
+    const t = l.trim();
+    if (!t) continue;
+    const v = Number(t);
+    if (Number.isFinite(v) && k < cnt) nums[k++] = v;
+  }
+  const step = Math.max(1, Math.ceil(side / 160));
+  const rows = [];
+  for (let j = 0; j < side; j += step) {
+    for (let i = 0; i < side; i += step) {
+      rows.push([i, side - 1 - j, nums[skip + j * side + i]]);
+    }
+  }
+  return {
+    name: name + '（推断为 ' + side + '×' + side + ' 方阵' + (step > 1 ? '，降采样 ×' + step : '') + '）',
+    cols: [{ name: '列号 X', type: 'num' }, { name: '行号 Y', type: 'num' }, { name: '数值', type: 'num' }],
+    rows, isGrid: true
+  };
+}
+
+function loadTextData(text, name) {
+  const raw = text.split(/\r?\n/).filter((l) => l.trim() !== '');
+  if (!raw.length) throw new Error('文件内容为空');
+  const delim = detectDelim(text);
+  let header = null, data = raw;
+
+  // 每行一个数值的大文件（如 Stanford VI-E 的 facies.dat.txt）→ 方阵网格
+  const flat = flatGridFromLines(raw, name);
+  if (flat) return flat;
+  const first = splitLine(raw[0], delim);
+  const firstNumeric = first.every((c) => c.trim() !== '' && Number.isFinite(Number(c)));
+  if (!firstNumeric && first.length > 1) {
+    header = first.map((c, i) => c.trim().replace(/^"|"$/g, '') || '列' + (i + 1));
+    data = raw.slice(1);
+  }
+  const rows = [];
+  for (const line of data) {
+    if (rows.length > 200000) break;
+    const cells = splitLine(line, delim);
+    if (cells.length < 2 && data.length > 5000) continue;
+    rows.push(cells.map(cellValue));
+  }
+  if (!rows.length) throw new Error('未能解析出数据行');
+  // 纯数值矩阵（无表头、宽表）→ 视为网格
+  if (!header) {
+    const nc = rows[0].length;
+    if (nc >= 12 && rows.length >= 12) return matrixToGrid(rows, name);
+    header = rows[0].map((_, i) => '列' + (i + 1));
+    data = rows.slice(1);
+    const mat = data.map((r) => r.map((v) => (isNum(v) ? v : NaN)));
+    return { name, cols: header.map((h) => ({ name: h, type: 'num' })), rows: mat, isGrid: false };
+  }
+  const cols = header.map((h) => ({ name: h, type: 'num' }));
+  typeColumns(cols, rows);
+  return { name, cols, rows };
+}
+
+function loadJSONData(text, name) {
+  const obj = JSON.parse(text);
+  let arr = null;
+  if (Array.isArray(obj)) arr = obj;
+  else if (obj && Array.isArray(obj.data)) arr = obj.data;
+  else if (obj && Array.isArray(obj.rows)) arr = obj.rows;
+  if (!arr || !arr.length) throw new Error('JSON 需为对象数组，或包含 rows / data 数组');
+  if (Array.isArray(arr[0])) {
+    const cols = arr[0].map((_, i) => ({ name: '列' + (i + 1), type: 'num' }));
+    return { name, cols, rows: arr.map((r) => r.map(cellValue)) };
+  }
+  const keys = [];
+  for (const o of arr) for (const k in o) if (!keys.includes(k)) keys.push(k);
+  const rows = arr.map((o) => keys.map((k) => cellValue(String(o[k] === undefined || o[k] === null ? '' : o[k]))));
+  const cols = keys.map((k) => ({ name: k, type: 'num' }));
+  typeColumns(cols, rows);
+  return { name, cols, rows };
+}
+
+function loadLAS(text, name) {
+  const lines = text.split(/\r?\n/);
+  let ascii = -1;
+  const curves = [];
+  let inCurve = false;
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i].trim();
+    if (/^~A/i.test(l)) { ascii = i + 1; break; }
+    if (/^~C/i.test(l)) { inCurve = true; continue; }
+    if (l.startsWith('~')) { inCurve = false; continue; }
+    if (inCurve && l) {
+      const tok = l.split(/\s+/)[0];
+      curves.push(tok.replace(/\..*$/, '') || 'C' + curves.length);
+    }
+  }
+  if (ascii < 0) throw new Error('LAS 文件缺少 ~ASCII 数据段');
+  const rows = [];
+  for (let i = ascii; i < lines.length; i++) {
+    const l = lines[i].trim();
+    if (!l || l.startsWith('#')) continue;
+    const parts = l.split(/\s+/);
+    const vals = parts.map((p) => {
+      const v = Number(p);
+      if (!Number.isFinite(v)) return null;
+      if (v <= -900) return null;   // LAS 空值码
+      return v;
+    });
+    if (vals.length >= 2) rows.push(vals);
+    if (rows.length > 200000) break;
+  }
+  if (!rows.length) throw new Error('LAS 数据段为空');
+  const nCol = curves.length || rows[0].length;
+  const cols = [];
+  for (let i = 0; i < nCol; i++) cols.push({ name: curves[i] || ('曲线' + (i + 1)), type: 'num' });
+  rows.forEach((r) => { while (r.length < nCol) r.push(null); });
+  return { name, cols, rows, isLog: true };
+}
+
+function loadBinaryGrid(buf, name) {
+  const isSquare = (n) => { const r = Math.round(Math.sqrt(n)); return r * r === n ? r : 0; };
+  let arr = null, n = 0, kind = '';
+  if (buf.byteLength % 8 === 0) {
+    const a = new Float64Array(buf), s = isSquare(a.length);
+    if (s && a.every((v) => Number.isFinite(v) && Math.abs(v) < 1e30)) { arr = a; n = s; kind = 'float64'; }
+  }
+  if (!arr && buf.byteLength % 4 === 0) {
+    const a = new Float32Array(buf), s = isSquare(a.length);
+    if (s && a.every((v) => Number.isFinite(v))) { arr = a; n = s; kind = 'float32'; }
+  }
+  if (!arr) throw new Error('二进制网格需为方阵 float32 / float64（每行每列点数相同）');
+  const step = Math.max(1, Math.ceil(n / 160));
+  const rows = [];
+  for (let j = 0; j < n; j += step) {
+    for (let i = 0; i < n; i += step) rows.push([i, n - 1 - j, arr[j * n + i]]);
+  }
+  return {
+    name: name + '（' + n + '×' + n + ' ' + kind + (step > 1 ? '，降采样 ×' + step : '') + '）',
+    cols: [{ name: '列号 X', type: 'num' }, { name: '行号 Y', type: 'num' }, { name: '数值', type: 'num' }],
+    rows, isGrid: true
+  };
+}
+
+/* =========================================================
+   5. 数据装载与界面刷新
+   ========================================================= */
+function finalizeLoad(d, opts) {
+  opts = opts || {};
+  DS.name = d.name;
+  DS.cols = d.cols;
+  DS.rows = d.rows;
+  DS.version++;
+  DS.grid = null; DS.gridKey = '';
+  DS.original = { cols: d.cols.map((c) => ({ ...c })), rows: d.rows.map((r) => r.slice()), name: d.name };
+  S.history.length = 0;
+  S.view2d = null; S.logView = null;
+  S.hit = []; S.pick = [];
+
+  const nums = numericCols();
+  S.fx = nums[0] !== undefined ? nums[0] : 0;
+  S.fy = nums[1] !== undefined ? nums[1] : S.fx;
+  S.fz = nums[3] !== undefined ? nums[3] : nums[2] !== undefined ? nums[2] : S.fy;
+  S.logDepth = nums[0] !== undefined ? nums[0] : 0;
+  S.logCurves = nums.slice(1, 5);
+
+  if (opts.grid) { S.chart2d = 'heatmap'; S.fx = nums[0]; S.fy = nums[1]; S.fz = nums[2]; }
+  if (opts.view) S.view = opts.view;
+  if (opts.chart2d) S.chart2d = opts.chart2d;
+
+  $('logList').innerHTML = '';
+  $('opField').value = '';   // 处理目标在新数据上重置为数值字段
+  logOp('载入数据：' + DS.name + '（' + DS.rows.length + ' 行 × ' + DS.cols.length + ' 列）');
+  refreshAll();
+  toast('已载入：' + DS.name);
+}
+
+function refreshAll() {
+  fillFieldSelects();
+  fillOpFields();
+  fillLogControls();
+  syncUI();
+  render();
+  updateStats();
+  updateInterp();
+  updateStatus();
+}
+
+function fillFieldSelects() {
+  const nums = numericCols();
+  [['xaSel', S.fx], ['yaSel', S.fy], ['zaSel', S.fz]].forEach(([id, cur]) => {
+    const el = $(id);
+    el.innerHTML = nums.map((i) => '<option value="' + i + '">' + escapeHtml(colName(i)) + '</option>').join('');
+    if (nums.includes(cur)) el.value = String(cur);
+    else if (nums.length) el.value = String(nums[0]);
+  });
+}
+function fillOpFields() {
+  const nums = numericCols();
+  const el = $('opField');
+  const prev = el.value === '' ? NaN : Number(el.value);
+  el.innerHTML = nums.map((i) => '<option value="' + i + '">' + escapeHtml(colName(i)) + '</option>').join('');
+  if (nums.includes(prev)) el.value = String(prev);
+  else if (nums.includes(S.fz)) el.value = String(S.fz);
+  else if (nums.length) el.value = String(nums[0]);
+}
+function fillLogControls() {
+  const nums = numericCols();
+  const el = $('logDepthSel');
+  el.innerHTML = nums.map((i) => '<option value="' + i + '">' + escapeHtml(colName(i)) + '</option>').join('');
+  if (nums.includes(S.logDepth)) el.value = String(S.logDepth);
+  else if (nums.length) el.value = String(nums[0]);
+  S.logCurves = S.logCurves.filter((i) => nums.includes(i)).slice(0, 4);
+  if (!S.logCurves.length) S.logCurves = nums.slice(1, 5);
+  renderLogChips();
+}
+function renderLogChips() {
+  const nums = numericCols().filter((i) => i !== S.logDepth);
+  $('logCurveList').innerHTML = nums.map((i) => {
+    const on = S.logCurves.includes(i) ? ' on' : '';
+    return '<span class="chip' + on + '" data-i="' + i + '">' + escapeHtml(colName(i)) + '</span>';
+  }).join('');
+}
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+}
+
+function syncUI() {
+  $('viewTabs').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.view === S.view));
+  $('logCard').style.display = S.view === 'log' ? 'block' : 'none';
+  $('hint').textContent = S.view === '3d'
+    ? '拖拽旋转 · 滚轮缩放 · 双击复位'
+    : S.view === 'log' ? '滚轮缩放井段 · 拖拽平移 · 双击复位' : '拖拽平移 · 滚轮缩放 · 双击复位';
+  $('cv').style.cursor = S.view === '3d' ? 'grab' : 'crosshair';
+  $('binsV').textContent = S.bins;
+  $('pointV').textContent = S.pointSize.toFixed(1);
+  $('lineV').textContent = S.lineWidth;
+  $('opacityV').textContent = S.opacity.toFixed(2);
+  $('exagV').textContent = S.exag.toFixed(1);
+}
+function updateStatus() {
+  $('stDataset').textContent = DS.name || '—';
+  $('stRows').textContent = DS.rows.length.toLocaleString();
+  $('stCols').textContent = DS.cols.length;
+  const useGrid = S.view === '3d' || (S.view === '2d' && (S.chart2d === 'heatmap' || S.chart2d === 'contour'));
+  const g = useGrid ? getGrid() : null;
+  $('stGrid').textContent = g ? g.nx + ' × ' + g.ny : '—';
+  $('stOp').textContent = S.history.length;
+}
+
+/* =========================================================
+   6. 画布基础
+   ========================================================= */
+const cv = $('cv');
+let CVW = 800, CVH = 600, CTX = null;
+
+function fitCanvas() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const r = cv.getBoundingClientRect();
+  const w = Math.max(20, Math.floor(r.width)), h = Math.max(20, Math.floor(r.height));
+  if (cv.width !== Math.floor(w * dpr) || cv.height !== Math.floor(h * dpr)) {
+    cv.width = Math.floor(w * dpr);
+    cv.height = Math.floor(h * dpr);
+  }
+  const ctx = cv.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  CVW = w; CVH = h; CTX = ctx;
+  return { ctx, W: w, H: h };
+}
+function drawEmpty(ctx, W, H, msg) {
+  const th = theme();
+  ctx.fillStyle = th.text; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = '14px -apple-system,"Microsoft YaHei",sans-serif';
+  ctx.fillText(msg, W / 2, H / 2);
+}
+
+function render() {
+  const { ctx, W, H } = fitCanvas();
+  const th = theme();
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = th.bg;
+  ctx.fillRect(0, 0, W, H);
+  hideLegend();
+  if (!DS.rows.length) { drawEmpty(ctx, W, H, '请载入数据（可使用左侧示例数据）'); return; }
+  try {
+    if (S.view === '3d') render3D(ctx, W, H, th);
+    else if (S.view === 'log') renderLog(ctx, W, H, th);
+    else render2D(ctx, W, H, th);
+  } catch (err) {
+    drawEmpty(ctx, W, H, '绘制失败：' + err.message);
+  }
+  updateStatus();
+}
+
+/* ---------- 图例 ---------- */
+function setLegend(min, max, label) {
+  if (!S.legend || !isFinite(min) || !isFinite(max)) { hideLegend(); return; }
+  const el = $('legend');
+  el.style.display = 'block';
+  const stops = [];
+  for (let i = 0; i <= 8; i++) stops.push(cmapColor(i / 8) + ' ' + i * 12.5 + '%');
+  $('lbar').style.background = 'linear-gradient(to right,' + stops.join(',') + ')';
+  $('lmin').textContent = fmt(min);
+  $('lmax').textContent = fmt(max);
+  $('llab').textContent = label || '';
+}
+function hideLegend() { $('legend').style.display = 'none'; }
+
+/* ---------- 工具提示 ---------- */
+function showTip(x, y, html) {
+  const t = $('tip');
+  t.innerHTML = html;
+  t.style.display = 'block';
+  const rect = t.getBoundingClientRect();
+  const st = $('stage').getBoundingClientRect();
+  let left = x + 14, top = y + 14;
+  if (left + rect.width > st.width - 8) left = x - rect.width - 14;
+  if (top + rect.height > st.height - 8) top = y - rect.height - 14;
+  t.style.left = Math.max(6, left) + 'px';
+  t.style.top = Math.max(6, top) + 'px';
+}
+function hideTip() { $('tip').style.display = 'none'; }
+
+/* =========================================================
+   7. 二维绘图
+   ========================================================= */
+function plotRect(W, H) {
+  const L = 74, R = 26, T = 34, B = 52;
+  return { x: L, y: T, w: Math.max(30, W - L - R), h: Math.max(30, H - T - B) };
+}
+function viewSignature() {
+  return [DS.version, S.chart2d, S.fx, S.fy, S.fz, S.bins].join('|');
+}
+function baseDomain(arr) {
+  let mn = Infinity, mx = -Infinity;
+  for (const v of arr) if (isNum(v)) { if (v < mn) mn = v; if (v > mx) mx = v; }
+  if (!isFinite(mn)) { mn = 0; mx = 1; }
+  if (mn === mx) { mn -= 1; mx += 1; }
+  return [mn, mx];
+}
+function padDomain(d, f) {
+  const p = (d[1] - d[0]) * f;
+  return [d[0] - p, d[1] + p];
+}
+
+function render2D(ctx, W, H, th) {
+  const type = S.chart2d;
+  if (type === 'heatmap' || type === 'contour') { drawGrid2D(ctx, W, H, th); return; }
+  const R = plotRect(W, H);
+  if (R.w < 40 || R.h < 40) return;
+  S.rect = R;
+
+  const xi = S.fx, yi = S.fy, zi = S.fz;
+  let pts = [];
+  let xLabel = colName(xi), yLabel = colName(yi);
+
+  if (type === 'hist') {
+    // 直方图：用 Z 字段（数值字段，非坐标轴）做分箱
+    const histIdx = (numericCols().includes(S.fz) && S.fz !== S.fx) ? S.fz : S.fy;
+    const vals = [];
+    for (const r of DS.rows) { const v = r[histIdx]; if (isNum(v)) vals.push(v); }
+    if (!vals.length) { drawEmpty(ctx, W, H, '所选字段没有有效数值'); return; }
+    const histLabel = colName(histIdx);
+    const [mn, mx] = padDomain(baseDomain(vals), 0.02);
+    const nb = S.bins;
+    const step = (mx - mn) / nb || 1;
+    const counts = new Array(nb).fill(0);
+    for (const v of vals) counts[clamp(Math.floor((v - mn) / step), 0, nb - 1)]++;
+    const maxC = Math.max(...counts, 1);
+    pts = counts.map((c, i) => ({ x: mn + step * (i + 0.5), y: c }));
+    const domX = [mn, mx], domY = [0, maxC * 1.08];
+    const I = ensureView2D(domX, domY);
+    const X = (v) => R.x + (v - I.x0) / (I.x1 - I.x0) * R.w;
+    const Y = (v) => R.y + R.h - (v - I.y0) / (I.y1 - I.y0) * R.h;
+
+    ctx.save(); ctx.beginPath(); ctx.rect(R.x, R.y, R.w, R.h); ctx.clip();
+    for (let i = 0; i < nb; i++) {
+      const x0 = X(mn + step * i), x1 = X(mn + step * (i + 1));
+      const y0 = Y(counts[i]), y1 = Y(0);
+      ctx.fillStyle = cmapColor((i + 0.5) / nb, 0.85);
+      ctx.fillRect(Math.min(x0, x1) + 0.6, y0, Math.abs(x1 - x0) - 1.2, Math.max(0, y1 - y0));
+    }
+    ctx.restore();
+    drawAxes(ctx, R, th, I, histLabel, '频数', X, Y);
+    S.hit = counts.map((c, i) => ({
+      sx: X(mn + step * (i + 0.5)), sy: Y(c),
+      label: escapeHtml(histLabel) + ' ' + fmt(mn + step * i) + ' ~ ' + fmt(mn + step * (i + 1)) +
+        '<br>频数 <b>' + c + '</b>'
+    }));
+    S.hitKind = 'hist';
+    return;
+  }
+
+  // line / scatter / area / bar
+  for (const r of DS.rows) {
+    const xv = r[xi], yv = r[yi];
+    if (isNum(xv) && isNum(yv)) pts.push({ x: xv, y: yv, v: r[zi] });
+  }
+  if (!pts.length) { drawEmpty(ctx, W, H, '所选 X / Y 字段没有有效数值'); return; }
+
+  const domX0 = baseDomain(pts.map((p) => p.x));
+  const domY0 = baseDomain(pts.map((p) => p.y));
+
+  if (type === 'bar') {
+    const nb = S.bins;
+    const step = (domX0[1] - domX0[0]) / nb || 1;
+    const sums = new Array(nb).fill(0), cnts = new Array(nb).fill(0);
+    for (const p of pts) {
+      const k = clamp(Math.floor((p.x - domX0[0]) / step), 0, nb - 1);
+      sums[k] += p.y; cnts[k]++;
+    }
+    pts = sums.map((s, i) => ({ x: domX0[0] + step * (i + 0.5), y: cnts[i] ? s / cnts[i] : 0, c: cnts[i] }));
+    const domY = [
+      Math.min(0, ...pts.map((p) => p.y)),
+      Math.max(0, ...pts.map((p) => p.y))
+    ];
+    const I = ensureView2D(padDomain(domX0, 0), padDomain(domY, 0.08));
+    const X = (v) => R.x + (v - I.x0) / (I.x1 - I.x0) * R.w;
+    const Y = (v) => R.y + R.h - (v - I.y0) / (I.y1 - I.y0) * R.h;
+    ctx.save(); ctx.beginPath(); ctx.rect(R.x, R.y, R.w, R.h); ctx.clip();
+    const bw = Math.abs(X(domX0[0] + step) - X(domX0[0])) * 0.82;
+    for (const p of pts) {
+      const x = X(p.x), y0 = Y(0), y1 = Y(p.y);
+      ctx.fillStyle = cmapColor((p.x - domX0[0]) / ((domX0[1] - domX0[0]) || 1), 0.9);
+      ctx.fillRect(x - bw / 2, Math.min(y0, y1), bw, Math.abs(y1 - y0));
+    }
+    ctx.restore();
+    drawAxes(ctx, R, th, I, xLabel, yLabel + '（分箱均值）', X, Y);
+    S.hit = pts.map((p) => ({ sx: X(p.x), sy: Y(p.y), label: 'X ' + fmt(p.x) + '<br>均值 <b>' + fmt(p.y) + '</b><br>样本 ' + p.c }));
+    S.hitKind = 'bar';
+    return;
+  }
+
+  const I = ensureView2D(padDomain(domX0, 0.04), padDomain(domY0, 0.08));
+  const X = (v) => R.x + (v - I.x0) / (I.x1 - I.x0) * R.w;
+  const Y = (v) => R.y + R.h - (v - I.y0) / (I.y1 - I.y0) * R.h;
+
+  ctx.save();
+  ctx.beginPath(); ctx.rect(R.x, R.y, R.w, R.h); ctx.clip();
+
+  const sorted = pts.slice().sort((a, b) => a.x - b.x);
+  const vDom = baseDomain(pts.map((p) => p.v));
+
+  if (type === 'line' || type === 'area') {
+    ctx.lineWidth = S.lineWidth;
+    ctx.strokeStyle = th.accent || '#4cc9f0';
+    ctx.strokeStyle = cmapColor(0.72, 0.95);
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    let started = false;
+    for (const p of sorted) {
+      const sx = X(p.x), sy = Y(p.y);
+      if (!started) { ctx.moveTo(sx, sy); started = true; } else ctx.lineTo(sx, sy);
+    }
+    ctx.stroke();
+    if (type === 'area') {
+      ctx.lineTo(X(sorted[sorted.length - 1].x), Y(Math.max(I.y0, 0)));
+      ctx.lineTo(X(sorted[0].x), Y(Math.max(I.y0, 0)));
+      ctx.closePath();
+      ctx.fillStyle = cmapColor(0.72, 0.18);
+      ctx.fill();
+    }
+    S.hit = sorted.map((p) => ({ sx: X(p.x), sy: Y(p.y), label: escapeHtml(xLabel) + ' ' + fmt(p.x) + '<br>' + escapeHtml(yLabel) + ' <b>' + fmt(p.y) + '</b>' }));
+    S.hitKind = 'line';
+  } else {
+    // scatter：按第三字段着色
+    const hasColor = isNum(pts[0].v) && vDom[1] > vDom[0];
+    const ln = Math.max(1, Math.min(pts.length, 30000));
+    for (let i = 0; i < ln; i++) {
+      const p = sorted[i];
+      const sx = X(p.x), sy = Y(p.y);
+      if (sx < R.x - 6 || sx > R.x + R.w + 6 || sy < R.y - 6 || sy > R.y + R.h + 6) continue;
+      const t = hasColor ? (p.v - vDom[0]) / (vDom[1] - vDom[0]) : 0.72;
+      ctx.beginPath();
+      ctx.arc(sx, sy, S.pointSize, 0, TAU);
+      ctx.fillStyle = cmapColor(t, 0.9);
+      ctx.fill();
+    }
+    S.hit = sorted.slice(0, 30000).map((p) => ({
+      sx: X(p.x), sy: Y(p.y),
+      label: escapeHtml(xLabel) + ' ' + fmt(p.x) + '<br>' + escapeHtml(yLabel) + ' <b>' + fmt(p.y) + '</b>' +
+        (hasColor ? '<br>' + escapeHtml(colName(zi)) + ' ' + fmt(p.v) : '')
+    }));
+    S.hitKind = 'scatter';
+    if (hasColor) setLegend(vDom[0], vDom[1], colName(zi));
+  }
+  ctx.restore();
+  drawAxes(ctx, R, th, I, xLabel, yLabel, X, Y);
+}
+
+function ensureView2D(domX, domY) {
+  const sig = viewSignature();
+  if (!S.view2d || S.view2d.sig !== sig || !isFinite(S.view2d.x0)) {
+    S.view2d = { sig, x0: domX[0], x1: domX[1], y0: domY[0], y1: domY[1] };
+  }
+  return S.view2d;
+}
+
+function drawAxes(ctx, R, th, I, xLabel, yLabel, X, Y) {
+  if (!S.axes) return;
+  const xt = niceTicks(I.x0, I.x1, Math.max(2, Math.round(R.w / 105)));
+  const yt = niceTicks(I.y0, I.y1, Math.max(2, Math.round(R.h / 58)));
+  ctx.save();
+  ctx.font = '11px -apple-system,"Microsoft YaHei",sans-serif';
+  ctx.textBaseline = 'top';
+  if (S.grid) {
+    ctx.strokeStyle = th.grid; ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (const t of xt) { const x = X(t); if (x < R.x - 1 || x > R.x + R.w + 1) continue; ctx.moveTo(x, R.y); ctx.lineTo(x, R.y + R.h); }
+    for (const t of yt) { const y = Y(t); if (y < R.y - 1 || y > R.y + R.h + 1) continue; ctx.moveTo(R.x, y); ctx.lineTo(R.x + R.w, y); }
+    ctx.stroke();
+  }
+  ctx.strokeStyle = th.axis; ctx.lineWidth = 1;
+  ctx.strokeRect(R.x + 0.5, R.y + 0.5, R.w, R.h);
+  ctx.fillStyle = th.text;
+  ctx.textAlign = 'center';
+  for (const t of xt) {
+    const x = X(t); if (x < R.x - 2 || x > R.x + R.w + 2) continue;
+    ctx.fillText(fmt(t), x, R.y + R.h + 7);
+  }
+  ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+  for (const t of yt) {
+    const y = Y(t); if (y < R.y - 2 || y > R.y + R.h + 2) continue;
+    ctx.fillText(fmt(t), R.x - 8, y);
+  }
+  ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+  ctx.font = '12px -apple-system,"Microsoft YaHei",sans-serif';
+  ctx.fillStyle = th.text;
+  ctx.fillText(xLabel, R.x + R.w / 2, R.y + R.h + 34);
+  ctx.save();
+  ctx.translate(R.x - 48, R.y + R.h / 2);
+  ctx.rotate(-Math.PI / 2);
+  ctx.fillText(yLabel, 0, 0);
+  ctx.restore();
+  ctx.restore();
+}
+
+/* ---------- 网格图：热力图 / 等值线 ---------- */
+function drawGrid2D(ctx, W, H, th) {
+  const g = getGrid();
+  if (!g) { drawEmpty(ctx, W, H, '热力图需要 X、Y、数值 三列有效数据'); return; }
+  const R = plotRect(W, H);
+  if (R.w < 40 || R.h < 40) return;
+  S.rect = R; S.gridRect = { g, R };
+
+  const off = document.createElement('canvas');
+  off.width = g.nx; off.height = g.ny;
+  const oc = off.getContext('2d');
+  const img = oc.createImageData(g.nx, g.ny);
+  const span = g.vmax - g.vmin || 1;
+  for (let j = 0; j < g.ny; j++) {
+    const row = g.ny - 1 - j;
+    for (let i = 0; i < g.nx; i++) {
+      const v = g.z[j * g.nx + i];
+      const t = isFinite(v) ? (v - g.vmin) / span : 0;
+      const c = cmapRGB(t);
+      const k = (row * g.nx + i) * 4;
+      img.data[k] = c[0]; img.data[k + 1] = c[1]; img.data[k + 2] = c[2];
+      img.data[k + 3] = isFinite(v) ? 255 : 0;
+    }
+  }
+  oc.putImageData(img, 0, 0);
+
+  ctx.save();
+  ctx.imageSmoothingEnabled = !!S.smooth;
+  if (S.chart2d === 'contour') ctx.globalAlpha = 0.65;
+  ctx.drawImage(off, R.x, R.y, R.w, R.h);
+  ctx.restore();
+
+  if (S.chart2d === 'contour') drawContours(ctx, g, R, th);
+
+  const domX = [g.xs[0], g.xs[g.nx - 1]];
+  const domY = [g.ys[0], g.ys[g.ny - 1]];
+  const X = (v) => R.x + (v - domX[0]) / ((domX[1] - domX[0]) || 1) * R.w;
+  const Y = (v) => R.y + R.h - (v - domY[0]) / ((domY[1] - domY[0]) || 1) * R.h;
+
+  if (S.axes) {
+    ctx.save();
+    ctx.font = '11px -apple-system,"Microsoft YaHei",sans-serif';
+    ctx.strokeStyle = th.axis; ctx.lineWidth = 1;
+    ctx.strokeRect(R.x + 0.5, R.y + 0.5, R.w, R.h);
+    const xt = niceTicks(domX[0], domX[1], Math.max(2, Math.round(R.w / 110)));
+    const yt = niceTicks(domY[0], domY[1], Math.max(2, Math.round(R.h / 60)));
+    ctx.fillStyle = th.text;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+    for (const t of xt) ctx.fillText(fmt(t), X(t), R.y + R.h + 7);
+    ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+    for (const t of yt) ctx.fillText(fmt(t), R.x - 8, Y(t));
+    ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+    ctx.font = '12px -apple-system,"Microsoft YaHei",sans-serif';
+    ctx.fillText(colName(S.fx), R.x + R.w / 2, R.y + R.h + 34);
+    ctx.save();
+    ctx.translate(R.x - 48, R.y + R.h / 2);
+    ctx.rotate(-Math.PI / 2);
+    ctx.fillText(colName(S.fy), 0, 0);
+    ctx.restore();
+    ctx.restore();
+  }
+  setLegend(g.vmin, g.vmax, colName(S.fz));
+  S.hit = [];
+}
+
+function drawContours(ctx, g, R, th) {
+  const levels = 9;
+  const span = g.vmax - g.vmin || 1;
+  ctx.save();
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = document.body.classList.contains('light') ? 'rgba(20,30,45,.55)' : 'rgba(255,255,255,.55)';
+  for (let l = 1; l <= levels; l++) {
+    const lev = g.vmin + (span * l) / (levels + 1);
+    const segs = marchingSquares(g, lev);
+    ctx.beginPath();
+    for (const s of segs) {
+      const x1 = R.x + s[0][0] / (g.nx - 1) * R.w;
+      const y1 = R.y + R.h - s[0][1] / (g.ny - 1) * R.h;
+      const x2 = R.x + s[1][0] / (g.nx - 1) * R.w;
+      const y2 = R.y + R.h - s[1][1] / (g.ny - 1) * R.h;
+      ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+function marchingSquares(g, level) {
+  const { nx, ny, z } = g;
+  const segs = [];
+  const at = (i, j) => z[j * nx + i];
+  for (let j = 0; j < ny - 1; j++) {
+    for (let i = 0; i < nx - 1; i++) {
+      const v00 = at(i, j), v10 = at(i + 1, j), v11 = at(i + 1, j + 1), v01 = at(i, j + 1);
+      if (!isFinite(v00) || !isFinite(v10) || !isFinite(v11) || !isFinite(v01)) continue;
+      const pts = [];
+      if ((v00 > level) !== (v10 > level)) pts.push([i + (level - v00) / (v10 - v00), j]);
+      if ((v10 > level) !== (v11 > level)) pts.push([i + 1, j + (level - v10) / (v11 - v10)]);
+      if ((v11 > level) !== (v01 > level)) pts.push([i + (level - v11) / (v01 - v11), j + 1]);
+      if ((v01 > level) !== (v00 > level)) pts.push([i, j + (level - v01) / (v00 - v01)]);
+      if (pts.length === 2) segs.push([pts[0], pts[1]]);
+      else if (pts.length === 4) { segs.push([pts[0], pts[1]]); segs.push([pts[2], pts[3]]); }
+    }
+  }
+  return segs;
+}
+
+/* =========================================================
+   8. 三维绘图
+   ========================================================= */
+function extent3(pts) {
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (const p of pts) {
+    if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0];
+    if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1];
+    if (p[2] < z0) z0 = p[2]; if (p[2] > z1) z1 = p[2];
+  }
+  if (!isFinite(x0)) return null;
+  if (x0 === x1) x1 = x0 + 1;
+  if (y0 === y1) y1 = y0 + 1;
+  if (z0 === z1) z1 = z0 + 1;
+  return { x0, x1, y0, y1, z0, z1 };
+}
+function worldMap(b) {
+  const span = Math.max(b.x1 - b.x0, b.y1 - b.y0, 1e-9);
+  const sc = 2 / span;
+  const cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2, cz = (b.z0 + b.z1) / 2;
+  const sz = (1.0 * S.exag) / (b.z1 - b.z0 || 1);
+  return (p) => [(p[0] - cx) * sc, (p[1] - cy) * sc, (p[2] - cz) * sz];
+}
+function makeProj(W, H) {
+  const { yaw, pitch, dist } = S.cam;
+  const cy = Math.cos(yaw), sy = Math.sin(yaw);
+  const cp = Math.cos(pitch), sp = Math.sin(pitch);
+  const baseK = Math.min(W, H) * 0.9;
+  const proj = (p) => {
+    const x1 = p[0] * cy - p[1] * sy;
+    const y1 = p[0] * sy + p[1] * cy;
+    const y2 = y1 * cp - p[2] * sp;
+    const z2 = y1 * sp + p[2] * cp;
+    const d = y2 + dist;
+    const k = S.persp ? baseK / Math.max(d, 0.25) : baseK / dist;
+    return { x: W / 2 + x1 * k, y: H / 2 - z2 * k, d, k };
+  };
+  proj.baseK = baseK;
+  proj.dist = dist;
+  return proj;
+}
+function render3D(ctx, W, H, th) {
+  const type = S.chart3d;
+  if (type === 'points') { renderPoints3D(ctx, W, H, th); return; }
+  const g = getGrid();
+  if (!g) { drawEmpty(ctx, W, H, '三维曲面需要 X、Y、数值 三列有效数据'); return; }
+  const pts = [];
+  for (let i = 0; i < g.nx; i++) pts.push([g.xs[i], g.ys[0], 0]);
+  const box = { x0: g.xs[0], x1: g.xs[g.nx - 1], y0: g.ys[0], y1: g.ys[g.ny - 1], z0: g.vmin, z1: g.vmax };
+  const map = worldMap(box), proj = makeProj(W, H);
+  drawBox3D(ctx, W, H, box, map, proj, th);
+
+  const stride = Math.max(1, Math.ceil(Math.sqrt((g.nx * g.ny) / 6000)));
+  const ix = [];
+  for (let i = 0; i < g.nx; i += stride) ix.push(i);
+  if (ix[ix.length - 1] !== g.nx - 1) ix.push(g.nx - 1);
+  const iy = [];
+  for (let j = 0; j < g.ny; j += stride) iy.push(j);
+  if (iy[iy.length - 1] !== g.ny - 1) iy.push(g.ny - 1);
+
+  const W3 = iy.length, H3 = ix.length;
+  const projPts = new Array(W3 * H3);
+  for (let jj = 0; jj < W3; jj++) {
+    const j = iy[jj];
+    for (let ii = 0; ii < H3; ii++) {
+      const i = ix[ii];
+      const v = g.z[j * g.nx + i];
+      const w = map([g.xs[i], g.ys[j], isFinite(v) ? v : g.vmin]);
+      const s = proj(w);
+      projPts[jj * H3 + ii] = { x: s.x, y: s.y, d: s.d, v };
+    }
+  }
+  const span = g.vmax - g.vmin || 1;
+  const L = [-0.42, -0.55, 0.72];
+  const quads = [];
+  for (let jj = 0; jj < W3 - 1; jj++) {
+    for (let ii = 0; ii < H3 - 1; ii++) {
+      const a = projPts[jj * H3 + ii], b = projPts[jj * H3 + ii + 1];
+      const c = projPts[(jj + 1) * H3 + ii + 1], d = projPts[(jj + 1) * H3 + ii];
+      if (!isFinite(a.v) || !isFinite(b.v) || !isFinite(c.v) || !isFinite(d.v)) continue;
+      // 法向（世界坐标）
+      const i0 = ix[ii], j0 = iy[jj];
+      const i1 = ix[ii + 1], j1 = iy[jj + 1];
+      const w00 = map([g.xs[i0], g.ys[j0], a.v]);
+      const w10 = map([g.xs[i1], g.ys[j0], b.v]);
+      const w01 = map([g.xs[i0], g.ys[j1], d.v]);
+      const ax = [w10[0] - w00[0], w10[1] - w00[1], w10[2] - w00[2]];
+      const ay = [w01[0] - w00[0], w01[1] - w00[1], w01[2] - w00[2]];
+      let nxv = ax[1] * ay[2] - ax[2] * ay[1];
+      let nyv = ax[2] * ay[0] - ax[0] * ay[2];
+      let nzv = ax[0] * ay[1] - ax[1] * ay[0];
+      const nl = Math.hypot(nxv, nyv, nzv) || 1;
+      nxv /= nl; nyv /= nl; nzv /= nl;
+      const lam = Math.abs(nxv * L[0] + nyv * L[1] + nzv * L[2]);
+      const shade = 0.55 + 0.45 * lam;
+      const vmean = (a.v + b.v + c.v + d.v) / 4;
+      quads.push({ a, b, c, d, depth: (a.d + b.d + c.d + d.d) / 4, v: vmean, shade });
+    }
+  }
+  quads.sort((p, q) => q.depth - p.depth);
+
+  ctx.save();
+  ctx.globalAlpha = S.opacity;
+  ctx.lineJoin = 'round';
+  for (const q of quads) {
+    const t = (q.v - g.vmin) / span;
+    const c = cmapRGB(t).map((x) => Math.round(x * q.shade));
+    ctx.beginPath();
+    ctx.moveTo(q.a.x, q.a.y); ctx.lineTo(q.b.x, q.b.y);
+    ctx.lineTo(q.c.x, q.c.y); ctx.lineTo(q.d.x, q.d.y);
+    ctx.closePath();
+    if (type === 'wire') {
+      ctx.strokeStyle = 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',0.55)';
+      ctx.lineWidth = 0.7;
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = 'rgb(' + c[0] + ',' + c[1] + ',' + c[2] + ')';
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+  setLegend(g.vmin, g.vmax, colName(S.fz));
+  S.pick = [];
+  for (let jj = 0; jj < W3; jj++) {
+    for (let ii = 0; ii < H3; ii++) {
+      const p = projPts[jj * H3 + ii];
+      if (!isFinite(p.v)) continue;
+      S.pick.push({
+        x: p.x, y: p.y,
+        label: escapeHtml(colName(S.fx)) + ' ' + fmt(g.xs[ix[ii]]) + '<br>' +
+               escapeHtml(colName(S.fy)) + ' ' + fmt(g.ys[iy[jj]]) + '<br>' +
+               '<b>' + escapeHtml(colName(S.fz)) + ' ' + fmt(p.v) + '</b>'
+      });
+    }
+  }
+}
+
+function renderPoints3D(ctx, W, H, th) {
+  const pts = [];
+  const vals = [];
+  for (const r of DS.rows) {
+    const x = r[S.fx], y = r[S.fy], z = r[S.fz];
+    if (isNum(x) && isNum(y) && isNum(z)) { pts.push([x, y, z]); vals.push(z); }
+  }
+  if (!pts.length) { drawEmpty(ctx, W, H, '三维点云需要三个数值字段'); return; }
+  const box = extent3(pts);
+  const map = worldMap(box), proj = makeProj(W, H);
+  drawBox3D(ctx, W, H, box, map, proj, th);
+
+  const step = Math.max(1, Math.ceil(pts.length / 12000));
+  const screen = [];
+  for (let i = 0; i < pts.length; i += step) {
+    const s = proj(map(pts[i]));
+    screen.push({ s, p: pts[i] });
+  }
+  screen.sort((a, b) => b.s.d - a.s.d);
+  const span = box.z1 - box.z0 || 1;
+  ctx.save();
+  ctx.globalAlpha = S.opacity;
+  for (const it of screen) {
+    const t = (it.p[2] - box.z0) / span;
+    const r = S.pointSize * (S.persp ? clamp(proj.baseK / it.s.d / (proj.baseK / proj.dist), 0.55, 2.4) : 1);
+    ctx.beginPath();
+    ctx.arc(it.s.x, it.s.y, r, 0, TAU);
+    ctx.fillStyle = cmapColor(t, 0.9);
+    ctx.fill();
+  }
+  ctx.restore();
+  setLegend(box.z0, box.z1, colName(S.fz));
+  S.pick = screen.map((it) => ({
+    x: it.s.x, y: it.s.y,
+    label: 'X ' + fmt(it.p[0]) + ' · Y ' + fmt(it.p[1]) + '<br><b>' + escapeHtml(colName(S.fz)) + ' ' + fmt(it.p[2]) + '</b>'
+  }));
+}
+
+function drawBox3D(ctx, W, H, b, map, proj, th) {
+  const P = (x, y, z) => proj(map([x, y, z]));
+  const X = [b.x0, b.x1], Y = [b.y0, b.y1], Z = [b.z0, b.z1];
+  const E = [
+    [0,0,0,1,0,0],[0,1,0,1,1,0],[0,0,1,1,0,1],[0,1,1,1,1,1],
+    [0,0,0,0,1,0],[1,0,0,1,1,0],[0,0,1,0,1,1],[1,0,1,1,1,1],
+    [0,0,0,0,0,1],[1,0,0,1,0,1],[0,1,0,0,1,1],[1,1,0,1,1,1]
+  ];
+  ctx.save();
+  ctx.strokeStyle = th.grid;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (const e of E) {
+    const a = P(X[e[0]], Y[e[1]], Z[e[2]]);
+    const c = P(X[e[3]], Y[e[4]], Z[e[5]]);
+    ctx.moveTo(a.x, a.y); ctx.lineTo(c.x, c.y);
+  }
+  ctx.stroke();
+
+  // 底面网格
+  ctx.strokeStyle = th.faint;
+  ctx.globalAlpha = 0.35;
+  ctx.beginPath();
+  for (let k = 1; k < 5; k++) {
+    const f = k / 5;
+    const x = X[0] + (X[1] - X[0]) * f;
+    const y = Y[0] + (Y[1] - Y[0]) * f;
+    let a = P(x, Y[0], Z[0]), c = P(x, Y[1], Z[0]);
+    ctx.moveTo(a.x, a.y); ctx.lineTo(c.x, c.y);
+    a = P(X[0], y, Z[0]); c = P(X[1], y, Z[0]);
+    ctx.moveTo(a.x, a.y); ctx.lineTo(c.x, c.y);
+  }
+  ctx.stroke();
+  ctx.restore();
+
+  if (!S.axes) return;
+  ctx.save();
+  ctx.font = '11px -apple-system,"Microsoft YaHei",sans-serif';
+  ctx.fillStyle = th.text;
+  const axTicks = (a, b2) => niceTicks(a, b2, 4);
+  // X 轴
+  ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+  for (const t of axTicks(X[0], X[1])) {
+    const p = P(t, Y[0], Z[0]);
+    ctx.fillText(fmt(t), p.x, p.y + 6);
+  }
+  // Y 轴
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  for (const t of axTicks(Y[0], Y[1])) {
+    const p = P(X[1], t, Z[0]);
+    ctx.fillText(fmt(t), p.x + 6, p.y);
+  }
+  // Z 轴
+  ctx.textAlign = 'right';
+  for (const t of axTicks(Z[0], Z[1])) {
+    const p = P(X[0], Y[0], t);
+    ctx.fillText(fmt(t), p.x - 6, p.y);
+  }
+  ctx.textAlign = 'center';
+  ctx.font = '12px -apple-system,"Microsoft YaHei",sans-serif';
+  const lab = P((X[0] + X[1]) / 2, Y[0], Z[0]);
+  ctx.fillText(colName(S.fx), lab.x, lab.y + 24);
+  const lab2 = P(X[1], (Y[0] + Y[1]) / 2, Z[0]);
+  ctx.textAlign = 'left';
+  ctx.fillText(colName(S.fy), lab2.x + 10, lab2.y + 12);
+  ctx.restore();
+}
+
+/* =========================================================
+   9. 测井道
+   ========================================================= */
+function renderLog(ctx, W, H, th) {
+  const di = S.logDepth;
+  const curves = S.logCurves.filter((i) => DS.cols[i]);
+  if (!DS.rows.length || !isNum(DS.rows[0] ? DS.rows[0][di] : null) || !curves.length) {
+    drawEmpty(ctx, W, H, '测井道需要深度列与至少一条曲线');
+    return;
+  }
+  let dmin = Infinity, dmax = -Infinity;
+  for (const r of DS.rows) { const d = r[di]; if (isNum(d)) { if (d < dmin) dmin = d; if (d > dmax) dmax = d; } }
+  if (!isFinite(dmin) || dmin === dmax) { drawEmpty(ctx, W, H, '深度列没有有效数值'); return; }
+
+  const sig = [DS.version, di, curves.join(',')].join('|');
+  if (!S.logView || S.logView.sig !== sig) S.logView = { sig, d0: dmin, d1: dmax };
+  const V = S.logView;
+  const pad = (dmax - dmin) * 0.02;
+  V.d0 = clamp(V.d0, dmin - pad, dmax + pad);
+  V.d1 = clamp(V.d1, dmin - pad, dmax + pad);
+
+  const L = 84, Rm = 20, T = 46, B = 36;
+  const trackW = Math.max(40, (W - L - Rm) / curves.length);
+  const Y = (d) => T + (d - V.d0) / (V.d1 - V.d0 || 1) * (H - T - B);
+  const PAL = ['#4cc9f0', '#f7b267', '#f25c54', '#8ac926'];
+  S.rect = { x: L, y: T, w: W - L - Rm, h: H - T - B };
+
+  // 深度刻度
+  ctx.save();
+  ctx.font = '11px -apple-system,"Microsoft YaHei",sans-serif';
+  ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = th.text;
+  const ticks = niceTicks(V.d0, V.d1, Math.max(3, Math.round((H - T - B) / 56)));
+  ctx.strokeStyle = th.grid; ctx.beginPath();
+  for (const t of ticks) {
+    const y = Y(t);
+    if (y < T - 1 || y > H - B + 1) continue;
+    ctx.moveTo(L - 4, y); ctx.lineTo(W - Rm, y);
+    ctx.fillText(fmt(t), L - 10, y);
+  }
+  ctx.stroke();
+  ctx.save();
+  ctx.translate(16, (T + H - B) / 2);
+  ctx.rotate(-Math.PI / 2);
+  ctx.textAlign = 'center';
+  ctx.fillText(colName(di), 0, 0);
+  ctx.restore();
+
+  // 各道
+  for (let k = 0; k < curves.length; k++) {
+    const ci = curves[k];
+    const x0 = L + k * trackW, x1 = x0 + trackW;
+    let vmin = Infinity, vmax = -Infinity;
+    for (const r of DS.rows) {
+      const d = r[di], v = r[ci];
+      if (!isNum(d) || !isNum(v) || d < V.d0 || d > V.d1) continue;
+      if (v < vmin) vmin = v; if (v > vmax) vmax = v;
+    }
+    if (!isFinite(vmin)) continue;
+    if (vmin === vmax) { vmin -= 1; vmax += 1; }
+    const Xv = (v) => x0 + 6 + (v - vmin) / (vmax - vmin) * (trackW - 12);
+
+    ctx.strokeStyle = th.grid;
+    ctx.strokeRect(x0 + 0.5, T + 0.5, trackW, H - T - B);
+    ctx.fillStyle = th.text;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+    ctx.font = '600 11.5px -apple-system,"Microsoft YaHei",sans-serif';
+    ctx.fillText(colName(ci), x0 + trackW / 2, T - 26);
+    ctx.font = '10.5px -apple-system,"Microsoft YaHei",sans-serif';
+    ctx.fillStyle = th.faint;
+    ctx.fillText(fmt(vmin) + ' → ' + fmt(vmax), x0 + trackW / 2, T - 10);
+
+    const col = PAL[k % PAL.length];
+    ctx.save();
+    ctx.beginPath(); ctx.rect(x0, T, trackW, H - T - B); ctx.clip();
+
+    // 拆出连续段（缺失处断开）
+    const segs = [];
+    let cur = [];
+    for (const r of DS.rows) {
+      const d = r[di], v = r[ci];
+      if (!isNum(d) || !isNum(v) || d < V.d0 - 1 || d > V.d1 + 1) {
+        if (cur.length) { segs.push(cur); cur = []; }
+        continue;
+      }
+      cur.push([Xv(v), Y(d)]);
+    }
+    if (cur.length) segs.push(cur);
+
+    // 曲线填充到道左边界（半透明）
+    ctx.globalAlpha = 0.16;
+    ctx.fillStyle = col;
+    for (const s of segs) {
+      if (s.length < 2) continue;
+      ctx.beginPath();
+      ctx.moveTo(x0 + 3, s[0][1]);
+      for (const p of s) ctx.lineTo(p[0], p[1]);
+      ctx.lineTo(x0 + 3, s[s.length - 1][1]);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // 曲线本身
+    ctx.beginPath();
+    for (const s of segs) {
+      ctx.moveTo(s[0][0], s[0][1]);
+      for (let i = 1; i < s.length; i++) ctx.lineTo(s[i][0], s[i][1]);
+    }
+    ctx.lineWidth = S.lineWidth;
+    ctx.strokeStyle = col;
+    ctx.stroke();
+    ctx.restore();
+  }
+  ctx.restore();
+  hideLegend();
+  S.hit = [];
+}
+
+/* =========================================================
+   10. 交互
+   ========================================================= */
+let drag = null;
+function canvasPos(e) {
+  const r = cv.getBoundingClientRect();
+  return { x: e.clientX - r.left, y: e.clientY - r.top };
+}
+cv.addEventListener('pointerdown', (e) => {
+  const p = canvasPos(e);
+  drag = {
+    x: p.x, y: p.y, moved: false,
+    yaw: S.cam.yaw, pitch: S.cam.pitch,
+    v2: S.view2d ? { ...S.view2d } : null,
+    d0: S.logView ? { ...S.logView } : null
+  };
+  try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+});
+cv.addEventListener('pointermove', (e) => {
+  const p = canvasPos(e);
+  if (drag) {
+    const dx = p.x - drag.x, dy = p.y - drag.y;
+    if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
+    if (S.view === '3d') {
+      S.cam.yaw = drag.yaw - dx * 0.008;
+      S.cam.pitch = clamp(drag.pitch + dy * 0.006, -0.35, 1.45);
+      render();
+    } else if (S.view === '2d' && S.view2d && drag.v2) {
+      const R = S.rect;
+      if (R) {
+        const sx = (drag.v2.x1 - drag.v2.x0) / R.w;
+        const sy = (drag.v2.y1 - drag.v2.y0) / R.h;
+        S.view2d = {
+          sig: drag.v2.sig,
+          x0: drag.v2.x0 - dx * sx, x1: drag.v2.x1 - dx * sx,
+          y0: drag.v2.y0 + dy * sy, y1: drag.v2.y1 + dy * sy
+        };
+        render();
+      }
+    } else if (S.view === 'log' && S.logView && drag.d0) {
+      const R = S.rect;
+      if (R) {
+        const dd = (drag.d0.d1 - drag.d0.d0) / R.h * dy;
+        S.logView = { sig: drag.d0.sig, d0: drag.d0.d0 - dd, d1: drag.d0.d1 - dd };
+        render();
+      }
+    }
+    hideTip();
+    return;
+  }
+  hoverAt(p);
+});
+cv.addEventListener('pointerup', () => { drag = null; cv.style.cursor = S.view === '3d' ? 'grab' : 'crosshair'; });
+cv.addEventListener('pointerleave', () => { hideTip(); });
+cv.addEventListener('dblclick', () => {
+  S.cam = { yaw: -0.65, pitch: 0.62, dist: 3.4 };
+  S.view2d = null; S.logView = null;
+  render();
+});
+cv.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  const p = canvasPos(e);
+  const f = e.deltaY > 0 ? 1 / 1.12 : 1.12;
+  if (S.view === '3d') {
+    S.cam.dist = clamp(S.cam.dist / f, 1.6, 12);
+    render();
+  } else if (S.view === '2d' && S.view2d && S.rect) {
+    const R = S.rect, v = S.view2d;
+    const fx = clamp((p.x - R.x) / R.w, 0, 1);
+    const fy = clamp((p.y - R.y) / R.h, 0, 1);
+    const ax = v.x0 + (v.x1 - v.x0) * fx;
+    const ay = v.y1 - (v.y1 - v.y0) * fy;
+    S.view2d = {
+      sig: v.sig,
+      x0: ax - (ax - v.x0) / f, x1: ax + (v.x1 - ax) / f,
+      y0: ay - (ay - v.y0) / f, y1: ay + (v.y1 - ay) / f
+    };
+    render();
+  } else if (S.view === 'log' && S.logView && S.rect) {
+    const R = S.rect, d = S.logView;
+    const ad = d.d0 + (d.d1 - d.d0) * clamp((p.y - R.y) / R.h, 0, 1);
+    S.logView = { sig: d.sig, d0: ad - (ad - d.d0) / f, d1: ad + (d.d1 - ad) / f };
+    render();
+  }
+}, { passive: false });
+
+function hoverAt(p) {
+  if (!S.rect) return;
+  if (S.view === '2d') {
+    const R = S.rect;
+    if (S.chart2d === 'heatmap' || S.chart2d === 'contour') {
+      const gr = S.gridRect;
+      if (!gr || p.x < R.x || p.x > R.x + R.w || p.y < R.y || p.y > R.y + R.h) { hideTip(); return; }
+      const { g } = gr;
+      const i = clamp(Math.floor((p.x - R.x) / R.w * g.nx), 0, g.nx - 1);
+      const j = clamp(Math.floor((R.y + R.h - p.y) / R.h * g.ny), 0, g.ny - 1);
+      const v = g.z[j * g.nx + i];
+      showTip(p.x, p.y,
+        escapeHtml(colName(S.fx)) + ' ' + fmt(g.xs[i]) + '<br>' +
+        escapeHtml(colName(S.fy)) + ' ' + fmt(g.ys[j]) + '<br>' +
+        '<b>' + escapeHtml(colName(S.fz)) + ' ' + fmt(v) + '</b>');
+      return;
+    }
+    let best = null, bd = 18 * 18;
+    for (const it of S.hit) {
+      const dx = it.sx - p.x, dy = it.sy - p.y;
+      const d = dx * dx + dy * dy;
+      if (d < bd) { bd = d; best = it; }
+    }
+    if (best) showTip(p.x, p.y, best.label); else hideTip();
+  } else if (S.view === '3d') {
+    let best = null, bd = 14 * 14;
+    for (const it of S.pick) {
+      const dx = it.x - p.x, dy = it.y - p.y;
+      const d = dx * dx + dy * dy;
+      if (d < bd) { bd = d; best = it; }
+    }
+    if (best) showTip(p.x, p.y, best.label); else hideTip();
+  } else {
+    const R = S.rect;
+    if (!R || p.x < R.x || p.x > R.x + R.w || p.y < R.y || p.y > R.y + R.h) { hideTip(); return; }
+    if (!S.logView) return;
+    const V = S.logView;
+    const d = V.d0 + (p.y - R.y) / R.h * (V.d1 - V.d0);
+    showTip(p.x, p.y, '深度 <b>' + fmt(d) + '</b>');
+  }
+}
+
+/* =========================================================
+   11. 统计与解释
+   ========================================================= */
+function colStats(ci) {
+  const vals = [];
+  let miss = 0;
+  for (const r of DS.rows) {
+    const v = r[ci];
+    if (isNum(v)) vals.push(v);
+    else miss++;
+  }
+  if (!vals.length) return null;
+  const sorted = vals.slice().sort((a, b) => a - b);
+  const m = mean(vals);
+  let sq = 0;
+  for (const v of vals) sq += (v - m) * (v - m);
+  const sd = Math.sqrt(sq / Math.max(1, vals.length - 1));
+  return {
+    n: vals.length, miss, min: sorted[0], max: sorted[sorted.length - 1],
+    mean: m, med: quantile(sorted, 0.5), sd,
+    q1: quantile(sorted, 0.25), q3: quantile(sorted, 0.75), sorted
+  };
+}
+function pearson(a, b) {
+  let n = 0, sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;
+  const len = Math.min(a.length, b.length);
+  for (let i = 0; i < len; i++) {
+    const x = a[i], y = b[i];
+    if (!isNum(x) || !isNum(y)) continue;
+    n++; sx += x; sy += y; sxx += x * x; syy += y * y; sxy += x * y;
+  }
+  if (n < 3) return NaN;
+  const cov = sxy - sx * sy / n;
+  const vx = sxx - sx * sx / n, vy = syy - sy * sy / n;
+  if (vx <= 0 || vy <= 0) return NaN;
+  return cov / Math.sqrt(vx * vy);
+}
+
+function updateStats() {
+  const nums = numericCols();
+  if (!nums.length) { $('statsTable').innerHTML = '<div class="hintsmall">无数值字段</div>'; $('corrWrap').innerHTML = ''; return; }
+  let html = '<table class="tbl"><thead><tr><th>字段</th><th>最小</th><th>最大</th><th>均值</th><th>中位</th><th>标准差</th><th>缺失</th></tr></thead><tbody>';
+  const cache = {};
+  for (const ci of nums.slice(0, 8)) {
+    const s = colStats(ci);
+    cache[ci] = s;
+    if (!s) continue;
+    html += '<tr><td title="' + escapeHtml(colName(ci)) + '">' + escapeHtml(colName(ci)) + '</td>' +
+      '<td>' + fmt3(s.min) + '</td><td>' + fmt3(s.max) + '</td><td>' + fmt3(s.mean) + '</td>' +
+      '<td>' + fmt3(s.med) + '</td><td>' + fmt3(s.sd) + '</td><td>' + s.miss + '</td></tr>';
+  }
+  html += '</tbody></table>';
+  $('statsTable').innerHTML = html;
+
+  const cs = nums.slice(0, 5);
+  if (cs.length < 2) { $('corrWrap').innerHTML = '<div class="hintsmall">至少需要两个数值字段</div>'; return; }
+  const vectors = cs.map((ci) => DS.rows.map((r) => r[ci]));
+  let ch = '<table class="tbl corr"><thead><tr><th></th>' + cs.map((ci) => '<th>' + escapeHtml(colName(ci).slice(0, 6)) + '</th>').join('') + '</tr></thead><tbody>';
+  for (let i = 0; i < cs.length; i++) {
+    ch += '<tr><td>' + escapeHtml(colName(cs[i]).slice(0, 6)) + '</td>';
+    for (let j = 0; j < cs.length; j++) {
+      const r = i === j ? 1 : pearson(vectors[i], vectors[j]);
+      const bg = i === j ? 'transparent' : (isFinite(r) ? 'rgba(' + (r > 0 ? '255,120,60' : '60,150,255') + ',' + Math.abs(r) * 0.45 + ')' : 'transparent');
+      ch += '<td style="background:' + bg + '">' + (isFinite(r) ? r.toFixed(2) : '—') + '</td>';
+    }
+    ch += '</tr>';
+  }
+  ch += '</tbody></table>';
+  $('corrWrap').innerHTML = ch;
+}
+
+function updateInterp() {
+  const box = $('interp');
+  if (!DS.rows.length) { box.innerHTML = '<p class="note">载入数据后自动生成数据解读。</p>'; return; }
+  const nums = numericCols();
+  const target = (S.view === '2d' && (S.chart2d === 'heatmap' || S.chart2d === 'contour')) ? S.fz
+    : (S.view === '3d' ? S.fz : S.fy);
+  const s = colStats(target);
+  const out = [];
+  out.push('<p><b>数据概况</b>：' + escapeHtml(DS.name) + '，共 ' + DS.rows.length.toLocaleString() +
+    ' 条记录、' + DS.cols.length + ' 个字段，其中数值字段 ' + nums.length + ' 个。</p>');
+
+  if (s) {
+    const iqr = s.q3 - s.q1;
+    const outLo = s.q1 - 1.5 * iqr, outHi = s.q3 + 1.5 * iqr;
+    let nOut = 0;
+    for (const v of s.sorted) if (v < outLo || v > outHi) nOut++;
+    out.push('<p><b>字段「' + escapeHtml(colName(target)) + '」</b>：取值范围 ' + fmt(s.min) + ' ~ ' + fmt(s.max) +
+      '，均值 ' + fmt(s.mean) + '，中位数 ' + fmt(s.med) + '，标准差 ' + fmt(s.sd) +
+      (s.miss ? '，缺失 ' + s.miss + ' 条' : '，无缺失值') + '。' +
+      '按四分位距法判定，约有 <b>' + nOut + '</b> 个疑似异常值（' + (s.n ? (nOut / s.n * 100).toFixed(1) : '0') + '%）。</p>');
+  }
+
+  // 沿记录顺序的趋势（最小二乘）
+  const tv = [];
+  for (let i = 0; i < DS.rows.length; i++) {
+    const v = DS.rows[i][target];
+    if (isNum(v)) tv.push([i, v]);
+  }
+  if (tv.length > 8) {
+    let n = 0, sx = 0, sy = 0, sxx = 0, sxy = 0, syy = 0;
+    for (const [x, y] of tv) { n++; sx += x; sy += y; sxx += x * x; sxy += x * y; syy += y * y; }
+    const den = n * sxx - sx * sx;
+    if (den > 0) {
+      const slope = (n * sxy - sx * sy) / den;
+      const r = (n * sxy - sx * sy) / Math.sqrt((n * sxx - sx * sx) * (n * syy - sy * sy) || 1);
+      const per100 = slope * 100;
+      const ref = Math.abs(s.mean) || 1;
+      const dir = Math.abs(per100) < 0.02 * ref ? '基本平稳' : per100 > 0 ? '总体上升' : '总体下降';
+      out.push('<p><b>趋势</b>：沿记录顺序做线性拟合，每 100 条记录变化约 ' + fmt(per100) +
+        '（R² = ' + (r * r).toFixed(2) + '），判定为 <b>' + dir + '</b>。' +
+        (r * r > 0.6 ? '变化规律较明显，可用趋势项校正或去除。' : '线性趋势较弱，数据以局部波动为主。') + '</p>');
+    }
+  }
+
+  // 最强相关
+  const cs = nums.slice(0, 8);
+  let best = null;
+  const vec = cs.map((ci) => DS.rows.map((r) => r[ci]));
+  for (let i = 0; i < cs.length; i++) {
+    for (let j = i + 1; j < cs.length; j++) {
+      const r = pearson(vec[i], vec[j]);
+      if (isFinite(r) && (!best || Math.abs(r) > Math.abs(best.r))) best = { i, j, r };
+    }
+  }
+  if (best) {
+    const strength = Math.abs(best.r) > 0.8 ? '强' : Math.abs(best.r) > 0.5 ? '中等' : Math.abs(best.r) > 0.25 ? '弱' : '极弱';
+    out.push('<p><b>相关关系</b>：「' + escapeHtml(colName(cs[best.i])) + '」与「' + escapeHtml(colName(cs[best.j])) +
+      '」的相关系数 r = ' + best.r.toFixed(3) + '，属于<b>' + strength + '相关</b>（' + (best.r > 0 ? '正' : '负') + '相关）。</p>');
+  }
+
+  // 空间结构
+  if (S.view === '3d' || (S.view === '2d' && (S.chart2d === 'heatmap' || S.chart2d === 'contour'))) {
+    const g = getGrid();
+    if (g) {
+      let iMax = 0, jMax = 0, iMin = 0, jMin = 0, vHi = -Infinity, vLo = Infinity;
+      for (let j = 0; j < g.ny; j++) {
+        for (let i = 0; i < g.nx; i++) {
+          const v = g.z[j * g.nx + i];
+          if (!isFinite(v)) continue;
+          if (v > vHi) { vHi = v; iMax = i; jMax = j; }
+          if (v < vLo) { vLo = v; iMin = i; jMin = j; }
+        }
+      }
+      out.push('<p><b>空间结构</b>：网格 ' + g.nx + '×' + g.ny + '，数值域 ' + fmt(g.vmin) + ' ~ ' + fmt(g.vmax) +
+        '。高值中心位于 (' + fmt(g.xs[iMax]) + ', ' + fmt(g.ys[jMax]) + ') ≈ ' + fmt(vHi) +
+        '，低值中心位于 (' + fmt(g.xs[iMin]) + ', ' + fmt(g.ys[jMin]) + ') ≈ ' + fmt(vLo) +
+        '，高值带与低值带的走向可直接从等值线形态判读。</p>');
+    }
+  }
+
+  if (S.history.length) {
+    out.push('<p class="note">已应用 ' + S.history.length + ' 步处理，分析基于处理后的数据；可在「操作记录」中核对每一步。</p>');
+  }
+
+  const missingRatio = s ? s.miss / Math.max(1, DS.rows.length) : 0;
+  let advice = '建议：';
+  if (missingRatio > 0.02) advice += '缺失比例较高，可先用「线性插值」补齐再统计；';
+  if (s) advice += '异常值可用「阈值裁剪」限制到四分位区间后再成图；';
+  advice += '三维曲面受网格分辨率影响，可先降采样以获得流畅交互。';
+  out.push('<p class="note">' + advice + '</p>');
+
+  box.innerHTML = out.join('');
+}
+
+/* =========================================================
+   12. 数据处理
+   ========================================================= */
+const OPNAME = {
+  smooth: '平滑', gauss: '高斯平滑', median: '中值滤波', minmax: '归一化',
+  zscore: '标准化', log: '对数变换', diff: '一阶差分', fillmean: '均值填充',
+  filllinear: '线性插值', clip: '阈值裁剪', filter: '区间筛选', downsample: '降采样', sort: '排序'
+};
+function logOp(text) {
+  const ol = $('logList');
+  const li = document.createElement('li');
+  const t = new Date();
+  li.textContent = text + '  [' + String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0') + ']';
+  ol.insertBefore(li, ol.firstChild);
+  while (ol.children.length > 60) ol.removeChild(ol.lastChild);
+}
+function pushUndo(label) {
+  S.history.push({
+    cols: DS.cols.map((c) => ({ ...c })),
+    rows: DS.rows.map((r) => r.slice()),
+    label: label || '处理'
+  });
+  if (S.history.length > 20) S.history.shift();
+}
+function addDerived(ci, label, arr) {
+  const used = new Set(DS.cols.map((c) => c.name));
+  let base = colName(ci) + '·' + label, name = base, k = 2;
+  while (used.has(name)) name = base + '(' + (k++) + ')';
+  DS.cols.push({ name, type: 'num' });
+  const idx = DS.cols.length - 1;
+  DS.rows.forEach((r, i) => r.push(arr[i] === undefined ? null : arr[i]));
+  DS.version++;
+  return idx;
+}
+function movingAvg(vals, w) {
+  const n = vals.length, out = new Array(n), half = Math.floor(w / 2);
+  for (let i = 0; i < n; i++) {
+    let s = 0, c = 0;
+    for (let k = i - half; k <= i + half; k++) {
+      if (k < 0 || k >= n) continue;
+      if (isNum(vals[k])) { s += vals[k]; c++; }
+    }
+    out[i] = c ? s / c : null;
+  }
+  return out;
+}
+function gaussSmooth(vals, sigma) {
+  sigma = Math.max(0.4, sigma || 1.2);
+  const rad = Math.ceil(sigma * 3);
+  const kern = [];
+  for (let k = -rad; k <= rad; k++) kern.push(Math.exp(-(k * k) / (2 * sigma * sigma)));
+  const sum = kern.reduce((a, b) => a + b, 0);
+  const n = vals.length, out = new Array(n);
+  for (let i = 0; i < n; i++) {
+    let s = 0, c = 0;
+    for (let k = -rad; k <= rad; k++) {
+      const j = i + k;
+      if (j < 0 || j >= n) continue;
+      if (isNum(vals[j])) { s += vals[j] * kern[k + rad]; c += kern[k + rad]; }
+    }
+    out[i] = c ? s / c : null;
+  }
+  return out;
+}
+function medianFilter(vals, w) {
+  w = Math.max(3, Math.round(w) | 1);
+  const half = Math.floor(w / 2), n = vals.length, out = new Array(n);
+  for (let i = 0; i < n; i++) {
+    const buf = [];
+    for (let k = i - half; k <= i + half; k++) {
+      if (k >= 0 && k < n && isNum(vals[k])) buf.push(vals[k]);
+    }
+    if (!buf.length) { out[i] = null; continue; }
+    buf.sort((a, b) => a - b);
+    out[i] = buf[Math.floor(buf.length / 2)];
+  }
+  return out;
+}
+function fillLinear(vals) {
+  const out = vals.slice(), n = out.length;
+  let last = -1;
+  for (let i = 0; i < n; i++) {
+    if (!isNum(out[i])) continue;
+    if (last >= 0 && i - last > 1) {
+      const a = out[last], b = out[i];
+      for (let k = last + 1; k < i; k++) out[k] = a + (b - a) * (k - last) / (i - last);
+    }
+    last = i;
+  }
+  // 首尾缺失用最近有效值
+  let first = -1;
+  for (let i = 0; i < n; i++) if (isNum(out[i])) { first = i; break; }
+  for (let i = 0; i < first; i++) out[i] = out[first];
+  return out;
+}
+
+function applyOp() {
+  if (!DS.rows.length) { toast('请先载入数据', true); return; }
+  const ci = Number($('opField').value);
+  const op = $('opSel').value;
+  const a = parseFloat($('opA').value);
+  const b = parseFloat($('opB').value);
+  if (!DS.cols[ci]) { toast('请选择目标字段', true); return; }
+  const label = OPNAME[op] || op;
+  const vals = DS.rows.map((r) => r[ci]);
+  pushUndo(label + '：' + colName(ci));
+
+  let newIdx = -1;
+  switch (op) {
+    case 'smooth': {
+      const w = clamp(Math.round(a) || 5, 3, 201);
+      newIdx = addDerived(ci, '平滑' + w, movingAvg(vals, w));
+      break;
+    }
+    case 'gauss': {
+      const sg = clamp(a || 1.2, 0.4, 50);
+      newIdx = addDerived(ci, '高斯σ' + sg, gaussSmooth(vals, sg));
+      break;
+    }
+    case 'median': {
+      const w = clamp(Math.round(a) || 5, 3, 201);
+      newIdx = addDerived(ci, '中值' + w, medianFilter(vals, w));
+      break;
+    }
+    case 'minmax': {
+      const mn = Math.min(...vals.filter(isNum));
+      const mx = Math.max(...vals.filter(isNum));
+      const sp = mx - mn || 1;
+      newIdx = addDerived(ci, '归一化', vals.map((v) => (isNum(v) ? (v - mn) / sp : null)));
+      break;
+    }
+    case 'zscore': {
+      const m = mean(vals);
+      let sq = 0, c = 0;
+      for (const v of vals) if (isNum(v)) { sq += (v - m) * (v - m); c++; }
+      const sd = Math.sqrt(sq / Math.max(1, c - 1)) || 1;
+      newIdx = addDerived(ci, '标准化', vals.map((v) => (isNum(v) ? (v - m) / sd : null)));
+      break;
+    }
+    case 'log':
+      newIdx = addDerived(ci, 'log', vals.map((v) => (isNum(v) ? Math.sign(v) * Math.log10(1 + Math.abs(v)) : null)));
+      break;
+    case 'diff':
+      newIdx = addDerived(ci, '差分', vals.map((v, i) => (i > 0 && isNum(v) && isNum(vals[i - 1]) ? v - vals[i - 1] : null)));
+      break;
+    case 'fillmean': {
+      const m = mean(vals);
+      newIdx = addDerived(ci, '填充', vals.map((v) => (isNum(v) ? v : (isFinite(m) ? +m.toFixed(6) : null))));
+      break;
+    }
+    case 'filllinear':
+      newIdx = addDerived(ci, '插值', fillLinear(vals));
+      break;
+    case 'clip': {
+      const lo = isFinite(a) ? a : -Infinity, hi = isFinite(b) ? b : Infinity;
+      newIdx = addDerived(ci, '裁剪', vals.map((v) => (isNum(v) ? clamp(v, lo, hi) : null)));
+      break;
+    }
+    case 'filter': {
+      const lo = isFinite(a) ? a : -Infinity, hi = isFinite(b) ? b : Infinity;
+      const kept = DS.rows.filter((r) => isNum(r[ci]) && r[ci] >= lo && r[ci] <= hi);
+      if (!kept.length) { S.history.pop(); toast('筛选结果为空，已取消', true); return; }
+      const before = DS.rows.length;
+      DS.rows = kept;
+      DS.version++;
+      toast('筛选保留 ' + kept.length + ' / ' + before + ' 条记录');
+      break;
+    }
+    case 'downsample': {
+      const k = clamp(Math.round(a) || 2, 2, 1000);
+      DS.rows = DS.rows.filter((_, i) => i % k === 0);
+      DS.version++;
+      toast('降采样至 ' + DS.rows.length + ' 条记录');
+      break;
+    }
+    case 'sort': {
+      DS.rows.sort((r1, r2) => {
+        const x = r1[ci], y = r2[ci];
+        if (!isNum(x)) return 1;
+        if (!isNum(y)) return -1;
+        return x - y;
+      });
+      DS.version++;
+      break;
+    }
+  }
+
+  if (newIdx >= 0) {
+    if (S.view === '3d' || S.chart2d === 'heatmap' || S.chart2d === 'contour') S.fz = newIdx;
+    else S.fy = newIdx;
+  }
+  S.view2d = null; S.logView = null;
+  DS.grid = null; DS.gridKey = '';
+  logOp('处理：' + colName(ci) + ' → ' + label + (isFinite(a) ? '（a=' + a + (isFinite(b) ? ', b=' + b : '') + '）' : ''));
+  refreshAll();
+}
+function undoOp() {
+  if (!S.history.length) { toast('没有可撤销的操作', true); return; }
+  const h = S.history.pop();
+  DS.cols = h.cols;
+  DS.rows = h.rows;
+  DS.version++;
+  DS.grid = null; DS.gridKey = '';
+  S.view2d = null; S.logView = null;
+  logOp('撤销：' + h.label);
+  refreshAll();
+  toast('已撤销上一步处理');
+}
+function resetOriginal() {
+  if (!DS.original) { toast('当前没有可恢复的原始数据'); return; }
+  DS.cols = DS.original.cols.map((c) => ({ ...c }));
+  DS.rows = DS.original.rows.map((r) => r.slice());
+  DS.version++;
+  DS.grid = null; DS.gridKey = '';
+  S.history.length = 0;
+  S.view2d = null; S.logView = null;
+  logOp('恢复初始数据：' + DS.name);
+  refreshAll();
+  toast('已恢复初始数据');
+}
+
+/* =========================================================
+   13. 导出
+   ========================================================= */
+function safeName() {
+  return (DS.name || 'dataset').replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 48);
+}
+function download(name, blob) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+  logOp('导出文件：' + name);
+}
+function csvCell(s) {
+  s = String(s);
+  return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+function exportCSV() {
+  if (!DS.rows.length) { toast('没有可导出的数据', true); return; }
+  const lines = [DS.cols.map((c) => csvCell(c.name)).join(',')];
+  for (const r of DS.rows) {
+    lines.push(DS.cols.map((_, i) => {
+      const v = r[i];
+      if (isNum(v)) return String(v);
+      return v === null || v === undefined ? '' : csvCell(v);
+    }).join(','));
+  }
+  download(safeName() + '.csv', new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+  toast('已导出 CSV');
+}
+function exportJSON() {
+  if (!DS.rows.length) { toast('没有可导出的数据', true); return; }
+  const obj = {
+    name: DS.name,
+    createdAt: new Date().toISOString(),
+    columns: DS.cols.map((c) => c.name),
+    types: DS.cols.map((c) => c.type),
+    rows: DS.rows
+  };
+  download(safeName() + '.json', new Blob([JSON.stringify(obj, null, 1)], { type: 'application/json' }));
+  toast('已导出 JSON');
+}
+function exportPNG() {
+  try {
+    const url = cv.toDataURL('image/png');
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = safeName() + '_' + (S.view === '3d' ? '3d' : S.view === 'log' ? 'log' : S.chart2d) + '.png';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    toast('已导出图片');
+  } catch (e) {
+    toast('导出图片失败：' + e.message, true);
+  }
+}
+function plain(html) {
+  const d = document.createElement('div');
+  d.innerHTML = html;
+  return (d.textContent || '').replace(/\s+/g, ' ').trim();
+}
+function exportReport() {
+  const lines = [];
+  lines.push('数据可视化处理报告');
+  lines.push('='.repeat(46));
+  lines.push('数据集：' + DS.name);
+  lines.push('记录数：' + DS.rows.length + '    字段数：' + DS.cols.length);
+  lines.push('生成时间：' + new Date().toLocaleString());
+  lines.push('');
+  lines.push('一、当前显示');
+  lines.push('  视图：' + (S.view === '3d' ? '三维' : S.view === 'log' ? '测井道' : '二维（' + S.chart2d + '）'));
+  lines.push('  字段：X=' + colName(S.fx) + '  Y=' + colName(S.fy) + '  Z=' + colName(S.fz));
+  lines.push('');
+  lines.push('二、字段统计');
+  for (const ci of numericCols().slice(0, 10)) {
+    const s = colStats(ci);
+    if (!s) continue;
+    lines.push('  ' + colName(ci) + '：min=' + fmt(s.min) + ' max=' + fmt(s.max) +
+      ' mean=' + fmt(s.mean) + ' median=' + fmt(s.med) + ' std=' + fmt(s.sd) + ' 缺失=' + s.miss);
+  }
+  lines.push('');
+  lines.push('三、处理解释');
+  lines.push('  ' + plain($('interp').innerHTML));
+  lines.push('');
+  lines.push('四、处理记录');
+  const items = [...$('logList').children].map((li) => li.textContent);
+  if (!items.length) lines.push('  （无）');
+  items.reverse().forEach((t) => lines.push('  · ' + t));
+  lines.push('');
+  lines.push('本报告与图表均由单文件网页工具 GeoViz 在浏览器本地生成。');
+  download(safeName() + '_报告.txt', new Blob([lines.join('\r\n')], { type: 'text/plain;charset=utf-8' }));
+  toast('已导出分析报告');
+}
+
+/* =========================================================
+   14. 载入示例 / 文件
+   ========================================================= */
+function loadDemoData(key) {
+  let d, opts = {};
+  if (key === 'log') { d = demoWellLog(); opts = { view: 'log' }; }
+  else if (key === 'volume') { d = demoVolume(); opts = { view: '3d', chart2d: 'scatter' }; }
+  else if (key === 'prod') { d = demoProduction(); opts = { chart2d: 'line' }; }
+  else { d = demoPorosity(); opts = { grid: true, chart2d: 'heatmap' }; }
+  finalizeLoad(d, opts);
+  if (key === 'volume') { S.chart3d = 'points'; $('chart3dSel').value = 'points'; }
+  else { S.chart3d = 'surface'; $('chart3dSel').value = 'surface'; }
+  S.view2d = null;
+  render();
+}
+
+function handleFile(file) {
+  if (!file) return;
+  const ext = (file.name.split('.').pop() || '').toLowerCase();
+  const reader = new FileReader();
+  reader.onerror = () => toast('文件读取失败', true);
+  reader.onload = () => {
+    try {
+      let d = null, opts = {};
+      if (ext === 'dat' || ext === 'bin') {
+        d = loadBinaryGrid(reader.result, file.name);
+        opts = { grid: true, chart2d: 'heatmap' };
+      } else if (ext === 'las') {
+        d = loadLAS(String(reader.result), file.name);
+        opts = { view: 'log' };
+      } else if (ext === 'json') {
+        d = loadJSONData(String(reader.result), file.name);
+        opts = inferOptions(d);
+      } else {
+        d = loadTextData(String(reader.result), file.name);
+        opts = inferOptions(d);
+      }
+      finalizeLoad(d, opts);
+      if (d.isGrid) { S.chart2d = 'heatmap'; $('chart2dSel').value = 'heatmap'; }
+      if (d.isLog) { S.view = 'log'; }
+      S.view2d = null;
+      render();
+    } catch (err) {
+      toast('解析失败：' + err.message, true);
+    }
+  };
+  if (ext === 'dat' || ext === 'bin') reader.readAsArrayBuffer(file);
+  else reader.readAsText(file, 'utf-8');
+}
+function inferOptions(d) {
+  const nums = d.cols.filter((c) => c.type === 'num').length;
+  const names = d.cols.map((c) => c.name.toLowerCase());
+  const hasDepth = names.some((n) => /depth|dept|深度|md\b/.test(n));
+  if (d.isGrid) return { grid: true, chart2d: 'heatmap' };
+  if (hasDepth && nums >= 3 && d.rows.length > 40) return { view: 'log' };
+  if (nums >= 3 && d.rows.length > 500) return { chart2d: 'scatter' };
+  return { chart2d: 'line' };
+}
+
+/* =========================================================
+   15. 事件绑定
+   ========================================================= */
+function bindUI() {
+  // 视图切换
+  $('viewTabs').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    S.view = b.dataset.view;
+    S.view2d = null; S.logView = null;
+    syncUI();
+    render();
+    updateInterp();
+  });
+
+  // 字段映射
+  $('xaSel').addEventListener('change', (e) => { S.fx = Number(e.target.value); S.view2d = null; render(); updateStatus(); });
+  $('yaSel').addEventListener('change', (e) => { S.fy = Number(e.target.value); S.view2d = null; render(); updateStatus(); updateInterp(); });
+  $('zaSel').addEventListener('change', (e) => { S.fz = Number(e.target.value); S.view2d = null; render(); updateStatus(); updateInterp(); });
+
+  // 图表类型
+  $('chart2dSel').addEventListener('change', (e) => {
+    S.chart2d = e.target.value;
+    S.view = '2d';
+    S.view2d = null;
+    syncUI(); render(); updateInterp(); updateStatus();
+  });
+  $('chart3dSel').addEventListener('change', (e) => { S.chart3d = e.target.value; S.view = '3d'; syncUI(); render(); });
+
+  // 分箱
+  $('binsR').addEventListener('input', (e) => {
+    S.bins = Number(e.target.value);
+    $('binsV').textContent = S.bins;
+    S.view2d = null;
+    render();
+  });
+
+  // 显示设置
+  $('cmapSel').addEventListener('change', (e) => { S.cmap = e.target.value; render(); });
+  $('themeSel').addEventListener('change', (e) => {
+    document.body.classList.toggle('light', e.target.value === 'light');
+    render();
+  });
+  const chk = (id, key) => $(id).addEventListener('change', (e) => { S[key] = e.target.checked; render(); });
+  chk('chkGrid', 'grid');
+  chk('chkAxis', 'axes');
+  chk('chkLegend', 'legend');
+  chk('chkRev', 'reverse');
+  chk('chkSmooth', 'smooth');
+  chk('chkPersp', 'persp');
+
+  const rng = (id, key, fn) => $(id).addEventListener('input', (e) => {
+    S[key] = Number(e.target.value);
+    syncUI();
+    render();
+  });
+  rng('rngPoint', 'pointSize');
+  rng('rngLine', 'lineWidth');
+  rng('rngOpacity', 'opacity');
+  rng('rngExag', 'exag');
+
+  $('btnResetView').addEventListener('click', () => {
+    S.cam = { yaw: -0.65, pitch: 0.62, dist: 3.4 };
+    S.view2d = null; S.logView = null;
+    render();
+  });
+
+  // 数据源
+  $('loadDemo').addEventListener('click', () => loadDemoData($('demoSel').value));
+  $('fileIn').addEventListener('change', (e) => {
+    const f = e.target.files && e.target.files[0];
+    if (f) handleFile(f);
+    e.target.value = '';
+  });
+  $('dropZone').addEventListener('click', () => $('fileIn').click());
+  ['dragenter', 'dragover'].forEach((ev) => $('dropZone').addEventListener(ev, (e) => {
+    e.preventDefault(); $('dropZone').classList.add('over');
+  }));
+  ['dragleave', 'drop'].forEach((ev) => $('dropZone').addEventListener(ev, (e) => {
+    e.preventDefault(); $('dropZone').classList.remove('over');
+  }));
+  $('dropZone').addEventListener('drop', (e) => {
+    const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (f) handleFile(f);
+  });
+  // 画布整体也支持拖放
+  const stage = $('stage');
+  stage.addEventListener('dragover', (e) => { e.preventDefault(); });
+  stage.addEventListener('drop', (e) => {
+    e.preventDefault();
+    const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (f) handleFile(f);
+  });
+
+  $('btnReset').addEventListener('click', resetOriginal);
+
+  // 处理
+  $('btnApply').addEventListener('click', applyOp);
+  $('btnUndo').addEventListener('click', undoOp);
+  $('opSel').addEventListener('change', () => {
+    const op = $('opSel').value;
+    const tips = {
+      smooth: '参数 a = 平滑窗口（奇数，3~201），默认 5。',
+      gauss: '参数 a = 高斯标准差 σ，默认 1.2。',
+      median: '参数 a = 滤波窗口（奇数），适合去除尖峰噪声。',
+      minmax: '把数值线性映射到 0~1。',
+      zscore: '把数值变换为均值 0、标准差 1。',
+      log: 'log10(1+|x|)，压缩大值动态范围。',
+      diff: '相邻记录求差，突出变化率。',
+      fillmean: '用字段均值填补缺失值。',
+      filllinear: '按记录顺序做线性插值补齐缺失。',
+      clip: '参数 a、b 为上下限，超出部分被截断。',
+      filter: '仅保留该字段在 [a, b] 区间内的记录（会删行）。',
+      downsample: '参数 a = 间隔，每 a 条保留 1 条（会删行）。',
+      sort: '按该字段升序重排记录。'
+    };
+    $('opTip').textContent = tips[op] || '';
+  });
+
+  // 测井
+  $('logDepthSel').addEventListener('change', (e) => {
+    S.logDepth = Number(e.target.value);
+    S.logView = null;
+    renderLogChips();
+    render();
+  });
+  $('logCurveList').addEventListener('click', (e) => {
+    const chip = e.target.closest('.chip');
+    if (!chip) return;
+    const i = Number(chip.dataset.i);
+    const k = S.logCurves.indexOf(i);
+    if (k >= 0) S.logCurves.splice(k, 1);
+    else {
+      if (S.logCurves.length >= 4) { toast('最多同时显示 4 条曲线', true); return; }
+      S.logCurves.push(i);
+    }
+    S.logView = null;
+    renderLogChips();
+    render();
+  });
+
+  // 导出
+  $('btnCsv').addEventListener('click', exportCSV);
+  $('btnJson').addEventListener('click', exportJSON);
+  $('btnPng').addEventListener('click', exportPNG);
+  $('btnReport').addEventListener('click', exportReport);
+
+  // 帮助
+  $('btnHelp').addEventListener('click', () => $('modal').classList.add('show'));
+  $('modalClose').addEventListener('click', () => $('modal').classList.remove('show'));
+  $('modal').addEventListener('click', (e) => { if (e.target === $('modal')) $('modal').classList.remove('show'); });
+
+  // 尺寸变化
+  let rid = 0;
+  window.addEventListener('resize', () => {
+    cancelAnimationFrame(rid);
+    rid = requestAnimationFrame(render);
+  });
+  if (window.ResizeObserver) {
+    const ro = new ResizeObserver(() => {
+      cancelAnimationFrame(rid);
+      rid = requestAnimationFrame(render);
+    });
+    ro.observe($('stage'));
+  }
+}
+
+/* =========================================================
+   16. 启动
+   ========================================================= */
+function init() {
+  bindUI();
+  $('opSel').dispatchEvent(new Event('change'));
+  loadDemoData('porosity');
+  // 初始视图默认展示带网格化效果的热力图
+  S.view = '2d';
+  syncUI();
+  render();
+  updateStats();
+  updateInterp();
+  updateStatus();
+  logOp('平台初始化完成，全部计算在本地浏览器内完成。');
+}
+
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+else init();
+
+})();
+</script>
+</body>
+</html>
