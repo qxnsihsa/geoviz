@@ -83,61 +83,7 @@ http://localhost:8000/geoviz.html
 1. **资源占用**：超大文件可能造成浏览器卡顿或内存不足。建议先对大型数据降采样，尤其避免直接导入行数很大的 JSON 文件。
 2. **CSV 公式注入**：来自不可信数据的文本若以 `=`, `+`, `-` 或 `@` 开头，导出 CSV 后可能被部分电子表格软件识别为公式。打开此类 CSV 时，建议使用“文本导入”并禁用公式自动执行。
 3. **不可信文件**：虽然数据不会主动上传，但解析超大或结构异常的文件仍可能导致页面无响应。只载入来源可信的数据，并保留原始文件备份。
-4. **公开仓库隐私**：上传 GitHub 前，请确认示例数据、截图和压缩包中不含真实井位、生产数据、个人信息、密钥或其他受限资料。
 
-## 发布到 GitHub
 
-当前项目目录中还存在与 GeoViz 无关的压缩包和检查文件。为避免意外上传，请只添加项目需要的文件，不要直接运行 `git add .`。
 
-```powershell
-Set-Location D:\cloudefile
-git add geoviz.html README.md
-git commit -m "Add GeoViz application and documentation"
-git branch -M main
-git remote add origin https://github.com/你的用户名/geoviz.git
-git push -u origin main
-```
 
-如果已经配置过远程仓库，可先使用 `git remote -v` 查看，不要重复添加 `origin`。
-
-## GitHub Pages 部署
-
-如果希望项目通过网页地址直接访问，可以将 `geoviz.html` 复制或重命名为 `index.html`，提交后在仓库中打开：
-
-1. `Settings` → `Pages`；
-2. Source 选择 `Deploy from a branch`；
-3. Branch 选择 `main`，目录选择 `/ (root)`；
-4. 保存并等待 GitHub Pages 完成部署。
-
-访问地址通常为：
-
-```text
-https://你的用户名.github.io/geoviz/
-```
-
-如果保留原文件名而不创建 `index.html`，则页面地址通常需要加上 `/geoviz.html`。
-
-## 推荐的仓库结构
-
-```text
-geoviz/
-├── geoviz.html
-├── README.md
-└── index.html       # 可选，用于 GitHub Pages 根地址访问
-```
-
-## 项目简介（可用于 GitHub About）
-
-> 单文件、纯前端、可离线运行的地质数据可视化与分析平台，支持 CSV、JSON、LAS 和二进制网格，提供二维图表、三维曲面与点云、测井曲线、统计分析、数据处理及多格式导出。
-
-英文简述：
-
-> A dependency-free, single-file geological data visualization and analysis tool with 2D charts, 3D surfaces and point clouds, well-log tracks, local data processing, and offline export.
-
-## 使用范围说明
-
-GeoViz 适合教学演示、课程作业、数据预览和探索性分析。自动解释与统计结果不应替代专业地质解释、储层评价、工程决策或经过验证的科研流程。
-
-## License
-
-本项目暂未声明开源许可证。在添加许可证之前，默认版权仍归项目作者所有。若计划公开供他人复用，可根据需要选择 MIT、Apache-2.0 或其他合适的许可证。
